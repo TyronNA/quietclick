@@ -1,0 +1,72 @@
+//! Rào an toàn cho trang có chống bot: gặp màn xác minh ⇒ DỪNG giao cho người (không bao giờ tự vượt),
+//! và trên trình duyệt thì đi chậm — bị khoá tài khoản thường do thao tác dồn dập/đăng nhập lặp.
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+// So trên chữ thường. Chỉ cụm đủ đặc thù để không dừng nhầm ở trang bình thường.
+const CHALLENGE: &[&str] = &[
+    "captcha", "i'm not a robot", "i am not a robot", "verify you are human", "verify you're human", "are you a robot",
+    "checking your browser", "checking if the site connection is secure", "unusual activity", "unusual traffic",
+    "suspicious activity", "verify it's you", "verify it’s you", "confirm it's you", "confirm it’s you",
+    "security check", "too many attempts", "too many requests", "temporarily locked", "account has been locked",
+    "two-step verification", "2-step verification", "enter the code", "verification code", "session expired", "sign in again",
+    "tôi không phải là người máy", "không phải người máy", "xác minh bạn là người", "xác minh đó là bạn", "hoạt động bất thường",
+    "hoạt động đáng ngờ", "lưu lượng truy cập bất thường", "mã xác minh", "xác thực 2 bước", "xác minh 2 bước",
+    "quá nhiều lần thử", "tài khoản đã bị khoá", "tài khoản đã bị khóa", "phiên đăng nhập đã hết hạn", "đăng nhập lại",
+];
+
+/// Cụm chống bot/xác minh đầu tiên xuất hiện trong các đoạn chữ của cây UI.
+pub fn challenge<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    for t in texts {
+        let t = t.to_lowercase();
+        if let Some(c) = CHALLENGE.iter().find(|c| t.contains(*c)) { return Some(c) }
+    }
+    None
+}
+
+pub fn notify(title: &str, body: &str) {
+    let q = |s: &str| s.replace('\\', "").replace('"', "'");
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", &format!("display notification \"{}\" with title \"{}\" sound name \"Glass\"", q(body), q(title))]).output();
+}
+
+pub fn is_browser(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["google chrome", "chromium", "microsoft edge", "brave browser", "arc", "vivaldi", "opera", "safari", "firefox", "orion"].iter().any(|b| n.starts_with(b))
+}
+
+pub const GAP: Duration = Duration::from_millis(400);
+pub const PER_MIN: usize = 40;
+
+/// Phải chờ bao lâu nữa mới được thao tác tiếp: cách lần trước ≥ gap và ≤ per_min lần trong 60 s gần nhất.
+pub fn pace(hist: &mut VecDeque<Instant>, now: Instant, gap: Duration, per_min: usize) -> Duration {
+    while hist.front().is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(60)) { hist.pop_front(); }
+    let by_gap = hist.back().map(|t| gap.saturating_sub(now.duration_since(*t))).unwrap_or_default();
+    let by_rate = if hist.len() >= per_min { Duration::from_secs(60).saturating_sub(now.duration_since(hist[hist.len() - per_min])) } else { Duration::ZERO };
+    by_gap.max(by_rate)
+}
+
+#[cfg(test)]
+mod t {
+    use super::*;
+    #[test] fn nhan_dien_man_xac_minh() {
+        assert_eq!(challenge(["Inbox", "Please verify you are human"]), Some("verify you are human"));
+        assert_eq!(challenge(["Chúng tôi phát hiện hoạt động BẤT THƯỜNG"]), Some("hoạt động bất thường"));
+        assert_eq!(challenge(["Nhập mã xác minh đã gửi tới điện thoại"]), Some("mã xác minh"));
+        assert_eq!(challenge(["Google Search", "Gmail", "Images", "Settings"]), None);
+        assert_eq!(challenge(Vec::<&str>::new()), None);
+    }
+    #[test] fn trinh_duyet() { assert!(is_browser("Google Chrome") && is_browser("Safari") && !is_browser("Slack") && !is_browser("TextEdit")); }
+    #[test] fn nhip_do() {
+        let t0 = Instant::now(); let mut h = VecDeque::new();
+        assert_eq!(pace(&mut h, t0, GAP, 3), Duration::ZERO);
+        h.push_back(t0);
+        assert_eq!(pace(&mut h, t0 + Duration::from_millis(100), GAP, 3), Duration::from_millis(300));
+        h.push_back(t0 + Duration::from_secs(1)); h.push_back(t0 + Duration::from_secs(2));
+        // Đủ 3 lần/phút ⇒ chờ tới khi lần thứ nhất ra khỏi cửa sổ 60 s.
+        assert_eq!(pace(&mut h, t0 + Duration::from_secs(10), GAP, 3), Duration::from_secs(50));
+        // Hết 60 s ⇒ dọn lịch sử cũ, không phải chờ.
+        assert_eq!(pace(&mut h, t0 + Duration::from_secs(70), GAP, 3), Duration::ZERO);
+        assert!(h.is_empty());
+    }
+}
