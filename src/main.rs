@@ -232,7 +232,7 @@ const INPUT: &[&str] = &["press", "select", "set", "focus", "action", "key", "ty
 /// Màn xác minh/chống bot đang hiện trong cây ⇒ thông báo cho người; trả câu dừng cho agent.
 fn handoff(a: &App, nodes: &[Node]) -> Option<String> {
     let c = guard::challenge(nodes.iter().flat_map(|n| [n.label.as_str(), n.value.as_str()]))?;
-    guard::notify("macpilot cần ông", &format!("{}: gặp \"{c}\" — ông xử lý giúp, xong nhắn agent chạy tiếp", a.name));
+    guard::notify("macpilot cần ông", &format!("{}: gặp \"{c}\" — ông xử lý giúp, xong nhắn agent chạy tiếp", a.name), &a.name);
     Some(format!("⏸ CHỜ NGƯỜI: {} đang hiện màn xác minh/chống bot (\"{c}\"). Đã báo owner. KHÔNG tự bấm/đăng nhập lại/thử lại — chờ owner xử lý xong rồi mới observe và làm tiếp.", a.name))
 }
 
