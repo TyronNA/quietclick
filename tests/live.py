@@ -73,18 +73,33 @@ for app in ["Slack", "Google Chrome"]:
 # 4. Rào chống bot trên trình duyệt — dùng Safari (owner không dùng) để khỏi đụng tab Chrome của owner
 html = "/tmp/macpilot-guard.html"
 open(html, "w").write("<html><body><h1>Just a moment</h1><p>Please verify you are human</p><button>Continue</button></body></html>")
-subprocess.run(["open", "-g", "-a", "Safari", html]); time.sleep(3)
-ok, t = tool("observe", app="Safari", query="continue")
-btn = find(t, r'Button "Continue"')
+subprocess.run(["open", "-g", "-a", "Safari", html])
+for _ in range(12):  # Safari dựng cây web trễ vài giây sau khi mở
+    time.sleep(0.7); ok, t = tool("observe", app="Safari", query="continue")
+    btn = find(t, r'Button "Continue"')
+    if btn: break
+check("thấy nút trên trang xác minh", bool(btn), btn or t[:200])
 ok, t = tool("act", app="Safari", steps=[{"do": "press", "id": btn}] if btn else [{"do": "sleep", "ms": 10}])
 check("gặp màn xác minh ⇒ ⏸ CHỜ NGƯỜI, không bấm", "CHỜ NGƯỜI" in t and "AXPress ok" not in t, t.splitlines()[0][:120])
-open(html, "w").write("<html><body><h1>Trang thường</h1><input id=q></body></html>")
-subprocess.run(["open", "-g", "-a", "Safari", html]); time.sleep(2)
-tool("observe", app="Safari", query="trang")
-t0 = time.time()
-ok, t = tool("act", app="Safari", steps=[{"do": "type", "text": ""}] * 6, observe=False)  # chữ rỗng: không gõ gì, chỉ đo nhịp
-el = time.time() - t0
-check("trình duyệt tự giãn nhịp (6 bước ≥ 2 s)", el >= 2.0, f"{el:.1f} s")
+subprocess.run(["osascript", "-e", 'tell application "Safari" to quit'], capture_output=True); time.sleep(1.5)
+# tiktok.localhost trỏ về máy này: tên miền "hay khoá tài khoản" mà không đụng trang thật.
+os.makedirs("/tmp/macpilot-www", exist_ok=True)
+open("/tmp/macpilot-www/index.html", "w").write("<meta charset=utf-8><title>nhip</title><h1>Trang thường</h1><input id=q>")
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "48733", "--bind", "127.0.0.1", "-d", "/tmp/macpilot-www"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1); took = {}
+for host in ["127.0.0.1", "tiktok.localhost"]:
+    subprocess.run(["open", "-g", "-a", "Safari", f"http://{host}:48733/"])
+    for _ in range(10):
+        time.sleep(0.7); ok, t = tool("observe", app="Safari")
+        if "Trang thường" in t: break
+    check(f"mở được trang {host}", "Trang thường" in t, "" if "Trang thường" in t else t[:200])
+    t0 = time.time()
+    ok, t = tool("act", app="Safari", steps=[{"do": "type", "text": ""}] * 6, observe=False)  # chữ rỗng: không gõ gì, chỉ đo nhịp
+    took[host] = time.time() - t0; check(f"6 bước trên {host} không lỗi", ok and "❌" not in t, t.splitlines()[0])
+    subprocess.run(["osascript", "-e", 'tell application "Safari" to quit'], capture_output=True); time.sleep(1.5)
+srv.kill()
+check("trang thường không bị giãn nhịp (6 bước < 2 s)", took["127.0.0.1"] < 2.0, f"{took['127.0.0.1']:.1f} s")
+check("trang hay khoá tài khoản vẫn giãn nhịp (6 bước ≥ 2 s)", took["tiktok.localhost"] >= 2.0, f"{took['tiktok.localhost']:.1f} s")
 subprocess.run(["osascript", "-e", 'tell application "Safari" to quit'], capture_output=True)
 
 p.stdin.close(); p.wait()

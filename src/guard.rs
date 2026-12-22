@@ -1,5 +1,5 @@
 //! Rào an toàn cho trang có chống bot: gặp màn xác minh ⇒ DỪNG giao cho người (không bao giờ tự vượt),
-//! và trên trình duyệt thì đi chậm — bị khoá tài khoản thường do thao tác dồn dập/đăng nhập lặp.
+//! và trên trang hay khoá tài khoản thì đi chậm — bị khoá tài khoản thường do thao tác dồn dập/đăng nhập lặp.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,24 @@ pub fn is_browser(name: &str) -> bool {
     ["google chrome", "chromium", "microsoft edge", "brave browser", "arc", "vivaldi", "opera", "safari", "firefox", "orion"].iter().any(|b| n.starts_with(b))
 }
 
+// Trang hay khoá/hạn chế tài khoản vì thao tác tự động. So theo từng nhãn tên miền ⇒ gồm cả google.com.vn, amazon.co.jp.
+const RISKY: &[&str] = &[
+    "facebook", "messenger", "instagram", "threads", "whatsapp", "tiktok", "youtube", "google", "twitter", "linkedin", "reddit",
+    "discord", "telegram", "zalo", "pinterest", "snapchat", "quora", "shopee", "lazada", "tiki", "amazon", "ebay", "paypal",
+    "upwork", "fiverr", "apple", "openai", "chatgpt", "claude", "anthropic",
+];
+
+/// Trang cần đi chậm? Không thấy trang nào hoặc không đọc được URL ⇒ có: thà chậm còn hơn mất tài khoản.
+pub fn risky(urls: &[String]) -> bool {
+    urls.is_empty() || urls.iter().any(|u| {
+        let u = u.to_lowercase();
+        let Some(rest) = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")) else { return u.is_empty() };
+        let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = auth.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("");
+        host == "x.com" || host.ends_with(".x.com") || host == "t.me" || host.split('.').any(|l| RISKY.contains(&l))
+    })
+}
+
 pub const GAP: Duration = Duration::from_millis(400);
 pub const PER_MIN: usize = 40;
 
@@ -70,6 +88,13 @@ mod t {
         assert_eq!(challenge(Vec::<&str>::new()), None);
     }
     #[test] fn trinh_duyet() { assert!(is_browser("Google Chrome") && is_browser("Safari") && !is_browser("Slack") && !is_browser("TextEdit")); }
+    #[test] fn trang_can_di_cham() {
+        let r = |u: &str| risky(&[u.to_string()]);
+        for u in ["https://www.facebook.com/x", "https://studio.youtube.com", "https://www.google.com.vn/?q=1", "https://x.com/a", "https://u@www.tiktok.com:443/", ""] { assert!(r(u), "{u}") }
+        for u in ["http://localhost:39643/", "http://192.168.1.2:8080", "https://netflix.com/?u=facebook.com", "https://example.com/google", "chrome://settings", "file:///tmp/a.html"] { assert!(!r(u), "{u}") }
+        assert!(risky(&[]));
+        assert!(risky(&["http://localhost/".into(), "https://www.tiktok.com/".into()]));
+    }
     #[test] fn nhip_do() {
         let t0 = Instant::now(); let mut h = VecDeque::new();
         assert_eq!(pace(&mut h, t0, GAP, 3), Duration::ZERO);

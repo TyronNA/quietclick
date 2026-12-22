@@ -41,7 +41,7 @@ pub fn own_adjusted(sys: f64, mine: Option<f64>) -> f64 {
     match mine { Some(m) if sys >= m - 0.05 => f64::MAX, _ => sys }
 }
 
-const CMD: u64 = 0x100000; const SHIFT: u64 = 0x20000; const ALT: u64 = 0x80000; const CTRL: u64 = 0x40000; const FN: u64 = 0x800000;
+const CMD: u64 = 0x100000; pub const SHIFT: u64 = 0x20000; const ALT: u64 = 0x80000; const CTRL: u64 = 0x40000; const FN: u64 = 0x800000;
 
 // Mã phím ANSI (Carbon kVK_*).
 fn keycode(k: &str) -> Option<u16> {

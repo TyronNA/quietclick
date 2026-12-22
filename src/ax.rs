@@ -4,6 +4,7 @@ use core_foundation::base::{CFType, TCFType, CFTypeRef};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
+use core_foundation::url::CFURL;
 use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetTypeID, CFArrayGetValueAtIndex, CFArrayRef};
 use core_foundation_sys::base::{CFGetTypeID, CFRelease, CFRetain};
 use std::ffi::c_void;
@@ -111,6 +112,7 @@ fn as_axvalue<T: Default>(v: &CFType, ty: u32) -> Option<T> {
     unsafe { AXValueGetValue(r, ty, &mut out as *mut T as *mut c_void) }.then_some(out)
 }
 
+pub fn same(a: El, b: El) -> bool { unsafe { core_foundation_sys::base::CFEqual(a, b) != 0 } }
 pub fn elem(e: El, name: &str) -> Option<Ref> { as_elem(&get(e, name)?) }
 pub fn list(e: El, name: &str) -> Vec<Ref> { get(e, name).map(|v| as_list(&v)).unwrap_or_default() }
 
@@ -208,6 +210,20 @@ pub fn walk(root: El, max_visit: usize) -> Vec<Node> {
     }
     let mut out = vec![]; let mut visited = 0;
     rec(root, 0, &mut out, &mut visited, max_visit);
+    out
+}
+
+/// URL các trang web đang hiện (vùng web ngoài cùng; bỏ iframe quảng cáo/nhúng bên trong).
+pub fn page_urls(nodes: &[Node]) -> Vec<String> {
+    let mut out = vec![]; let mut inside: Option<usize> = None;
+    for n in nodes {
+        if inside.is_some_and(|d| n.depth <= d) { inside = None }
+        if inside.is_none() && n.role == "AXWebArea" {
+            inside = Some(n.depth);
+            // Không đọc được ⇒ chuỗi rỗng, để bên gọi coi là trang chưa rõ.
+            out.push(get(n.el.0, "AXURL").and_then(|v| v.downcast::<CFURL>()).map(|u| u.get_string().to_string()).unwrap_or_default());
+        }
+    }
     out
 }
 

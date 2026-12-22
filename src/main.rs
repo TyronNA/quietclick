@@ -7,6 +7,7 @@ mod input;
 mod win;
 mod motion;
 mod native;
+mod sky;
 
 use ax::{Node, Pt};
 use serde_json::{json, Value};
@@ -138,6 +139,50 @@ fn ax_result(what: &str, r: i32) -> Option<Result<String, String>> {
     }
 }
 
+/// Ô đang nhận chữ + giá trị đọc được lúc này (None: ô mật khẩu, canvas, app không khai AXValue).
+fn typing_target(pid: i32) -> (Option<ax::Ref>, Option<String>) {
+    let el = ax::elem(ax::app(pid).0, "AXFocusedUIElement");
+    let v = el.as_ref().and_then(|e| field_value(e.0));
+    (el, v)
+}
+
+fn field_value(e: ax::El) -> Option<String> {
+    let editable = matches!(ax::text(e, "AXRole").as_deref(), Some("AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField"));
+    // Ô trống trả chuỗi rỗng mà ax::text coi là None ⇒ vẫn là "đọc được, đang trống".
+    (editable && ax::text(e, "AXSubrole").as_deref() != Some("AXSecureTextField")).then(|| ax::text(e, "AXValue").unwrap_or_default())
+}
+
+/// Đọc lại ô tới khi thấy chữ hoặc hết `ms`.
+fn check_landed(el: ax::El, before: &str, text: &str, ms: u64) -> sky::Landed {
+    let t = Instant::now();
+    loop {
+        let r = sky::landed(before, &field_value(el).unwrap_or_default(), text);
+        if r == sky::Landed::Yes || t.elapsed() > Duration::from_millis(ms) { return r }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn report(pid: i32, what: &str, el: Option<&ax::Ref>, before: Option<&str>, text: &str) -> Result<String, String> {
+    let (Some(el), Some(before)) = (el, before) else { return Ok(format!("{what} đã gửi · không đọc lại được ô này, observe để kiểm")) };
+    if text.is_empty() { return Ok(format!("{what} ok · chữ rỗng")) }
+    match check_landed(el.0, before, text, 900) {
+        sky::Landed::Yes => Ok(format!("{what} ok · đã đọc lại, chữ vào đúng")),
+        sky::Landed::Changed => Ok(format!("⚠️ {what}: ô có đổi nhưng không khớp nguyên văn — observe kiểm trước khi gõ tiếp, đừng gõ lại cả đoạn")),
+        // Ô đang focus không phải ô đã đọc trước khi gõ ⇒ "không đổi" chẳng chứng minh gì; báo hỏng là agent gõ lại thành trùng.
+        sky::Landed::No if !ax::elem(ax::app(pid).0, "AXFocusedUIElement").is_some_and(|f| ax::same(f.0, el.0)) =>
+            Ok(format!("⚠️ {what} đã gửi nhưng focus đã sang ô khác, không kiểm được — observe trước, đừng gõ lại ngay")),
+        // Gõ đè đúng nội dung cũ: giá trị y nguyên dù đã vào.
+        sky::Landed::No if before.contains(text) => Ok(format!("⚠️ {what} đã gửi; ô y nguyên và vốn đã có chữ này — observe để kiểm, đừng gõ lại ngay")),
+        sky::Landed::No => Err(format!("{what}: chữ KHÔNG vào ô (ô không đổi) — focus đúng ô rồi thử lại, hoặc open front:true + global:true")),
+    }
+}
+
+fn click_at(pid: i32, el: Option<ax::El>, p: Pt, g: bool, double: bool) -> Result<&'static str, String> {
+    if !g { if let Some(k) = sky::Sky::begin(pid, el) { if k.click(p, double) { return Ok(" (nền, SkyLight)") } } }
+    motion::click(pid, p, g, double)?;
+    Ok("")
+}
+
 fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
     let g = s["global"].as_bool().unwrap_or(false);
     let what = s["do"].as_str().ok_or("thiếu do")?;
@@ -155,7 +200,7 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             if let Some(res) = ax_result(r.0, r.1) { return res }
             // Phần tử không nhận action (vài control SwiftUI/web) ⇒ click vào tâm.
             let p = center(n).ok_or(format!("{} không hỗ trợ, phần tử không có toạ độ để click", r.0))?;
-            motion::click(pid, p, g, false)?;
+            click_at(pid, Some(n.el.0), p, g, false)?;
             Ok(format!("{} không hỗ trợ → click tâm {:.0},{:.0}{}", r.0, p.x, p.y, if g { "" } else { " (gửi theo pid; không ăn thì global:true)" }))
         }
         "set" => {
@@ -164,15 +209,37 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             let _ = ax::set_flag(n.el.0, "AXFocused", true);
             match ax::set_text(n.el.0, "AXValue", v) { 0 => Ok("set ok".into()), r => Err(format!("set lỗi {r} {} — thử focus rồi type", ax::err_name(r))) }
         }
-        "focus" => { let n = node(st, pid, &s["id"])?; let r = ax::set_flag(n.el.0, "AXFocused", true); ax_result("focus", r).unwrap_or(Err(format!("focus {}", ax::err_name(r)))) }
+        "focus" => { let n = node(st, pid, &s["id"])?; let r = ax::set_flag(n.el.0, "AXFocused", true);
+            // Trang web đổi focus trễ: chưa chờ thì `type` ngay sau đó đọc lại nhầm ô cũ.
+            let t = Instant::now();
+            while r == 0 && t.elapsed() < Duration::from_millis(400) && !ax::elem(ax::app(pid).0, "AXFocusedUIElement").is_some_and(|f| ax::same(f.0, n.el.0)) { std::thread::sleep(Duration::from_millis(20)) }
+            ax_result("focus", r).unwrap_or(Err(format!("focus {}", ax::err_name(r)))) }
         "action" => {
             let n = node(st, pid, &s["id"])?;
             let a = s["action"].as_str().ok_or("thiếu action")?;
             let r = ax::perform(n.el.0, a);
             ax_result(a, r).unwrap_or_else(|| Err(format!("{a} không hỗ trợ; có: {}", ax::actions(n.el.0).join(","))))
         }
-        "key" => { input::key(pid, s["keys"].as_str().ok_or("thiếu keys")?, g)?; Ok("key ok".into()) }
-        "type" => { input::type_text(pid, s["text"].as_str().ok_or("thiếu text")?, g); Ok("type ok".into()) }
+        "key" => {
+            let keys = s["keys"].as_str().ok_or("thiếu keys")?;
+            let (f, c) = input::parse_combo(keys)?;
+            if !g { if let Some(k) = sky::Sky::begin(pid, typing_target(pid).0.as_ref().map(|e| e.0)) { k.key(f, c); return Ok("key đã gửi (nền, SkyLight)".into()) } }
+            input::key(pid, keys, g)?; Ok("key ok".into())
+        }
+        "type" => {
+            let text = s["text"].as_str().ok_or("thiếu text")?;
+            let (el, before) = typing_target(pid);
+            match (!g).then(|| sky::Sky::begin(pid, el.as_ref().map(|e| e.0))).flatten() {
+                Some(k) => k.text(text),
+                // Trang web bỏ mọi chữ đứng sau '\n' trong cùng một event ⇒ tách dòng, xuống dòng bằng Shift+Return.
+                None if sky::is_web_app(pid) => for (i, l) in text.split('\n').enumerate() {
+                    if i > 0 { input::key(pid, "shift+return", g)? }
+                    input::type_text(pid, l, g);
+                },
+                None => input::type_text(pid, text, g),
+            }
+            report(pid, "type", el.as_ref(), before.as_deref(), text)
+        }
         "paste" => {
             let text = s["text"].as_str().ok_or("thiếu text")?;
             let a = ax::app(pid);
@@ -180,7 +247,13 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             if let Some(t) = &target {
                 let _ = ax::set_flag(t.0, "AXFocused", true);
                 // Chèn tại con trỏ qua AX: chạy cả khi app ở dưới nền và KHÔNG đụng clipboard của owner.
-                if ax::set_text(t.0, "AXSelectedText", text) == 0 { return Ok("paste ok · chèn tại con trỏ qua AXSelectedText (không dùng clipboard)".into()) }
+                let before = field_value(t.0);
+                let same = ax::text(t.0, "AXSelectedText").as_deref() == Some(text);
+                if ax::set_text(t.0, "AXSelectedText", text) == 0 {
+                    // Vài ô web trả OK mà không chèn gì ⇒ chỉ đi tiếp khi đọc lại thấy ô không đổi.
+                    if same || before.as_deref().is_none_or(|b| check_landed(t.0, b, text, 500) != sky::Landed::No) { return Ok("paste ok · chèn tại con trỏ qua AXSelectedText (không dùng clipboard)".into()) }
+                }
+                if !g { if let Some(k) = sky::Sky::begin(pid, Some(t.0)) { k.text(text); return report(pid, "paste", Some(t), before.as_deref(), text) } }
             }
             clip::paste(text, || {
                 // Mục Paste chỉ bật khi app đang active; bấm mục đang tắt thì AX vẫn trả OK mà không làm gì.
@@ -199,8 +272,9 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
                 motion::drag(pid, p, end)?;
                 return Ok("drag ok".into())
             }
-            motion::click(pid, p, g, s["double"].as_bool().unwrap_or(false))?;
-            Ok(format!("click {:.0},{:.0}", p.x, p.y))
+            let el = if s["id"].is_null() { None } else { Some(node(st, pid, &s["id"])?.el.0) };
+            let via = click_at(pid, el, p, g, s["double"].as_bool().unwrap_or(false))?;
+            Ok(format!("click {:.0},{:.0}{via}", p.x, p.y))
         }
         "scroll" => {
             let n = node(st, pid, &s["id"])?;
@@ -248,17 +322,22 @@ fn act(st: &mut State, app: &str, steps: &[Value], after: bool, guard_on: Option
     }
     for (i, s) in steps.iter().enumerate() {
         let is_input = s["do"].as_str().is_some_and(|d| INPUT.contains(&d));
-        if browser && is_input {
+        // Đọc lại mỗi bước: bước trước có thể vừa chuyển trang. Một lần đọc dùng cho cả xét nhịp lẫn dò màn xác minh.
+        let mut tree = (is_input && (browser || guard_on)).then(|| collect(&a, false));
+        let slow = browser && is_input && guard::risky(&tree.as_ref().and_then(|t| t.as_ref().ok()).map(|n| ax::page_urls(n)).unwrap_or_default());
+        if slow {
             let h = st.pace.entry(a.pid).or_default();
             let w = guard::pace(h, Instant::now(), guard::GAP, guard::PER_MIN);
             if w > Duration::from_secs(20) { log.push(format!("{}. ⏸ đã {} thao tác/phút trên {} — dừng cho khỏi dồn dập, gọi lại sau {} s", i + 1, guard::PER_MIN, a.name, w.as_secs())); break }
-            std::thread::sleep(w);
-
+            // Ngủ xong thì cây đã cũ: màn xác minh có thể vừa hiện.
+            if !w.is_zero() { std::thread::sleep(w); tree = None; }
         }
         if is_input {
+            let t = Instant::now();
             yield_to_user(a.pid);
+            if t.elapsed() > Duration::from_millis(100) { tree = None }
             if guard_on {
-                match collect(&a, false) {
+                match tree.take().unwrap_or_else(|| collect(&a, false)) {
                     Ok(nodes) if nodes.iter().any(|n| !n.role.is_empty() && n.role != "AXWindow") => {
                         if let Some(h) = handoff(&a, &nodes) { log.push(h); return Ok(log.join("\n")) }
                     }
@@ -272,7 +351,7 @@ fn act(st: &mut State, app: &str, steps: &[Value], after: bool, guard_on: Option
             if s["global"] == true && ax::frontmost_pid() != Some(a.pid) {
                 return Err(format!("{} không ở trước, dừng trước bước global {}", a.name, i+1))
             }
-            if browser { st.pace.entry(a.pid).or_default().push_back(Instant::now()); }
+            if slow { st.pace.entry(a.pid).or_default().push_back(Instant::now()); }
         }
         let next_id = steps.get(i+1).is_some_and(|n| !n["id"].is_null());
         let watch = (is_input && (next_id || (after && i+1 == steps.len())))
@@ -350,7 +429,7 @@ fn tools() -> Value {
       {"name":"apps","description":"Liệt kê app GUI đang chạy (tên + pid).","inputSchema":{"type":"object","properties":{}}},
       {"name":"open","description":"Mở app dưới nền (không giành focus). front:true = đưa lên trước.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"front":{"type":"boolean","default":false}},"required":["app"]}},
       {"name":"observe","description":"Đọc cây Accessibility các cửa sổ của app: mỗi dòng `eN Role \"nhãn\" [giá trị] @x,y wxh`. Id eN của app đó giữ nguyên tới lần observe app đó kế tiếp (hoặc cây mới cuối act). query = lọc theo chữ. Không cướp chuột. Màn hình khoá ⇒ macOS giấu mọi cửa sổ.","inputSchema":{"type":"object","properties":{"app":{"type":"string","description":"tên app (System Settings, Finder…) hoặc pid"},"query":{"type":"string"},"max":{"type":"integer","default":300},"menus":{"type":"boolean","default":false,"description":"kèm menu bar của app"}},"required":["app"]}},
-      {"name":"act","description":"Chạy nhiều bước trong 1 lượt rồi trả cây mới (id mới). Bước: {do:'press',id} bấm nút/checkbox/menu · {do:'select',id} chọn dòng sidebar/bảng · {do:'set',id,text} điền ô · {do:'focus',id} · {do:'action',id,action:'AXShowMenu'} · {do:'key',keys:'cmd+shift+g'} · {do:'type',text} · {do:'paste',text,id?} chèn chữ tại con trỏ (AXSelectedText, chạy dưới nền, không đụng clipboard; app không hỗ trợ ⇒ dán qua clipboard rồi trả clipboard cũ) · {do:'click',id|x,y,double?} · {do:'hover',id|x,y,global:true} · {do:'drag',id|x,y,to_x,to_y,global:true} · {do:'scroll',id,dy?} (dy dòng, >0 xuống; không dy = cuộn tới phần tử) · {do:'wait_for',text,ms} · {do:'sleep',ms}. Id dùng trong act là id của lần observe gần nhất; phần tử bị UI mới thay ⇒ báo InvalidUIElement, observe lại. Phím/chuột gửi thẳng vào app; global:true = di chuyển chuột thật hoặc gửi phím toàn hệ thống (app cần ở trước). Trình duyệt: tự giãn nhịp (≥0.4 s/bước, ≤40 bước/phút) và gặp màn captcha/xác minh/đăng nhập lại ⇒ trả '⏸ CHỜ NGƯỜI' + báo owner: KHÔNG tự vượt, không đăng nhập lại, chờ owner. guard:true/false bật/tắt dò ở app khác.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"steps":{"type":"array","items":{"type":"object"}},"observe":{"type":"boolean","default":true},"guard":{"type":"boolean","description":"dò màn xác minh; mặc định bật cho trình duyệt"}},"required":["app","steps"]}},
+      {"name":"act","description":"Chạy nhiều bước trong 1 lượt rồi trả cây mới (id mới). Bước: {do:'press',id} bấm nút/checkbox/menu · {do:'select',id} chọn dòng sidebar/bảng · {do:'set',id,text} điền ô · {do:'focus',id} · {do:'action',id,action:'AXShowMenu'} · {do:'key',keys:'cmd+shift+g'} · {do:'type',text} · {do:'paste',text,id?} chèn chữ tại con trỏ (AXSelectedText, chạy dưới nền, không đụng clipboard; app không hỗ trợ ⇒ dán qua clipboard rồi trả clipboard cũ) · {do:'click',id|x,y,double?} · {do:'hover',id|x,y,global:true} · {do:'drag',id|x,y,to_x,to_y,global:true} · {do:'scroll',id,dy?} (dy dòng, >0 xuống; không dy = cuộn tới phần tử) · {do:'wait_for',text,ms} · {do:'sleep',ms}. Id dùng trong act là id của lần observe gần nhất; phần tử bị UI mới thay ⇒ báo InvalidUIElement, observe lại. Phím/chuột gửi thẳng vào app; global:true = di chuyển chuột thật hoặc gửi phím toàn hệ thống (app cần ở trước). Trình duyệt: trang hay khoá tài khoản (Facebook, TikTok, Google…) hoặc không đọc được URL ⇒ tự giãn nhịp (≥0.4 s/bước, ≤40 bước/phút), trang khác chạy hết tốc độ; gặp màn captcha/xác minh/đăng nhập lại ⇒ trả '⏸ CHỜ NGƯỜI' + báo owner: KHÔNG tự vượt, không đăng nhập lại, chờ owner. guard:true/false bật/tắt dò ở app khác.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"steps":{"type":"array","items":{"type":"object"}},"observe":{"type":"boolean","default":true},"guard":{"type":"boolean","description":"dò màn xác minh; mặc định bật cho trình duyệt"}},"required":["app","steps"]}},
       {"name":"frame","description":"Ảnh JPEG mới nhất từ ScreenCaptureKit của một cửa sổ. Tối đa 30 fps trong RAM, mỗi lời gọi trả một ảnh, tự dừng sau 10 giây không gọi.","inputSchema":{"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}},
       {"name":"stop_frame","description":"Dừng capture ngay.","inputSchema":{"type":"object","properties":{}}},
       {"name":"shot","description":"Chụp riêng cửa sổ đang focus của app (kể cả khi bị che) ra PNG — đọc bằng Read. Chỉ dùng khi cây AX trống/thiếu (game, canvas).","inputSchema":{"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}}
