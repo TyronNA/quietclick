@@ -8,6 +8,8 @@ extern "C" {
     fn skyEnd(wid: u32);
     fn skyKey(pid: i32, wid: u32, code: u16, flags: u64, chars: *const u16, len: usize);
     fn skyClick(pid: i32, wid: u32, x: f64, y: f64, lx: f64, ly: f64, count: i32) -> bool;
+    fn skyScroll(pid: i32, wid: u32, x: f64, y: f64, lx: f64, ly: f64, px: i32);
+    fn winClick(pid: i32, wid: u32, lx: f64, ly: f64, count: i32) -> bool;
     fn axWindowID(win: El) -> u32;
     fn proc_pidpath(pid: i32, buf: *mut u8, len: u32) -> i32;
 }
@@ -27,14 +29,34 @@ pub fn is_web_app(pid: i32) -> bool {
         || ["Electron Framework.framework", "Chromium Embedded Framework.framework"].iter().any(|n| std::path::Path::new(&f).join(n).exists())
 }
 
+/// Cửa sổ chứa `el`, không có thì cửa sổ đang focus của app.
+fn window_id(pid: i32, el: Option<El>) -> Option<u32> {
+    let a = ax::app(pid);
+    let w = el.and_then(|e| ax::elem(e, "AXWindow")).or_else(|| ax::elem(a.0, "AXFocusedWindow")).or_else(|| ax::elem(a.0, "AXMainWindow"))
+        .or_else(|| ax::list(a.0, "AXWindows").into_iter().next())?;
+    Some(unsafe { axWindowID(w.0) }).filter(|w| *w != 0)
+}
+
+/// Toạ độ màn hình ⇒ toạ độ trong cửa sổ; None = ngoài cửa sổ.
+fn local(wid: u32, p: Pt) -> Option<Pt> {
+    let (o, z) = win::all().into_iter().find(|w| w.id == wid)?.frame;
+    let q = Pt { x: p.x - o.x, y: p.y - o.y };
+    (q.x >= 0.0 && q.y >= 0.0 && q.x <= z.w && q.y <= z.h).then_some(q)
+}
+
+/// Bấm vào app không phải web mà không di chuột, không đưa app lên trước. false = chưa bấm gì.
+pub fn click_window(pid: i32, el: Option<El>, p: Pt, double: bool) -> bool {
+    if is_web_app(pid) { return false }
+    let Some((wid, q)) = window_id(pid, el).and_then(|w| Some((w, local(w, p)?))) else { return false };
+    unsafe { winClick(pid, wid, q.x, q.y, if double { 2 } else { 1 }) }
+}
+
 /// Phiên "tưởng là active" của một cửa sổ. None = không cần (app đang ở trước) hoặc không dùng được ⇒ đi đường cũ.
 pub struct Sky { pid: i32, wid: u32 }
 impl Sky {
     pub fn begin(pid: i32, el: Option<El>) -> Option<Sky> {
         if ax::frontmost_pid() == Some(pid) || !is_web_app(pid) || !unsafe { skyReady() } { return None }
-        let a = ax::app(pid);
-        let w = el.and_then(|e| ax::elem(e, "AXWindow")).or_else(|| ax::elem(a.0, "AXFocusedWindow")).or_else(|| ax::elem(a.0, "AXMainWindow"))?;
-        let wid = unsafe { axWindowID(w.0) };
+        let wid = window_id(pid, el)?;
         unsafe { skyBegin(wid) }.then_some(Sky { pid, wid })
     }
     pub fn key(&self, flags: u64, code: u16) { unsafe { skyKey(self.pid, self.wid, code, flags, std::ptr::null(), 0) } }
@@ -50,10 +72,12 @@ impl Sky {
     }
     /// false = điểm nằm ngoài cửa sổ này, chưa bấm gì.
     pub fn click(&self, p: Pt, double: bool) -> bool {
-        let Some(w) = win::all().into_iter().find(|w| w.id == self.wid) else { return false };
-        let (o, z) = w.frame; let (lx, ly) = (p.x - o.x, p.y - o.y);
-        if lx < 0.0 || ly < 0.0 || lx > z.w || ly > z.h { return false }
-        unsafe { skyClick(self.pid, self.wid, p.x, p.y, lx, ly, if double { 2 } else { 1 }) }
+        let Some(q) = local(self.wid, p) else { return false };
+        unsafe { skyClick(self.pid, self.wid, p.x, p.y, q.x, q.y, if double { 2 } else { 1 }) }
+    }
+    pub fn scroll(&self, p: Pt, px: i32) -> bool {
+        let Some(q) = local(self.wid, p) else { return false };
+        unsafe { skyScroll(self.pid, self.wid, p.x, p.y, q.x, q.y, px) }; true
     }
 }
 impl Drop for Sky {

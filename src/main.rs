@@ -115,6 +115,11 @@ fn node<'a>(st: &'a State, pid: i32, id: &Value) -> Result<&'a Node, String> {
     let snap = st.snaps.get(&pid).ok_or("chưa observe app này — observe trước để có id")?;
     let n = snap.get(i).ok_or(format!("e{i} không có trong lần observe gần nhất — observe lại"))?;
     ax::validate(n)?;
+    if matches!(n.role.as_str(), "AXRow" | "AXCell") {
+        let old = ax::row_text(snap[i + 1..].iter().take_while(|m| m.depth > n.depth));
+        let now = ax::row_text(ax::walk(n.el.0, 60).iter().skip(1));
+        if old.is_some() && old != now { return Err(format!("dòng này lúc observe là \"{}\", giờ là \"{}\" (danh sách đã đổi) — chưa làm gì, observe lại", ax::cut(&old.unwrap(), 60), ax::cut(&now.unwrap_or_default(), 60))) }
+    }
     Ok(n)
 }
 
@@ -152,6 +157,19 @@ fn field_value(e: ax::El) -> Option<String> {
     (editable && ax::text(e, "AXSubrole").as_deref() != Some("AXSecureTextField")).then(|| ax::text(e, "AXValue").unwrap_or_default())
 }
 
+/// Focus không nằm ở ô chữ nào mà cửa sổ có nhiều ô ⇒ chữ có thể rơi vào khung chat của người khác. Lưới/canvas được phép:
+/// bảng tính nhận phím ngay trên lưới.
+fn refuse_unclear(pid: i32, el: Option<&ax::Ref>, force: bool) -> Result<(), String> {
+    const EDIT: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"];
+    let role = el.and_then(|e| ax::text(e.0, "AXRole")).unwrap_or_default();
+    if force || EDIT.contains(&role.as_str()) || ["AXTable", "AXOutline", "AXGrid", "AXCell", "AXLayoutArea", "AXLayoutItem", "AXImage"].contains(&role.as_str()) { return Ok(()) }
+    let a = ax::app(pid);
+    let Some(w) = ax::elem(a.0, "AXFocusedWindow").or_else(|| ax::elem(a.0, "AXMainWindow")).or_else(|| ax::list(a.0, "AXWindows").into_iter().next()) else { return Ok(()) };
+    let n = ax::walk(w.0, 4000).iter().filter(|n| EDIT.contains(&n.role.as_str()) && n.enabled).count();
+    if n < 2 { return Ok(()) }
+    Err(format!("chưa gõ gì: focus đang ở {}, cửa sổ có {n} ô chữ nên không biết gõ vào ô nào — focus đúng ô trước (hoặc force:true nếu chắc)", if role.is_empty() { "không đâu cả" } else { role.trim_start_matches("AX") }))
+}
+
 /// Đọc lại ô tới khi thấy chữ hoặc hết `ms`.
 fn check_landed(el: ax::El, before: &str, text: &str, ms: u64) -> sky::Landed {
     let t = Instant::now();
@@ -179,6 +197,7 @@ fn report(pid: i32, what: &str, el: Option<&ax::Ref>, before: Option<&str>, text
 
 fn click_at(pid: i32, el: Option<ax::El>, p: Pt, g: bool, double: bool) -> Result<&'static str, String> {
     if !g { if let Some(k) = sky::Sky::begin(pid, el) { if k.click(p, double) { return Ok(" (nền, SkyLight)") } } }
+    if !g && sky::click_window(pid, el, p, double) { return Ok(" (nền)") }
     motion::click(pid, p, g, double)?;
     Ok("")
 }
@@ -207,7 +226,9 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             let n = node(st, pid, &s["id"])?;
             let v = s["text"].as_str().ok_or("thiếu text")?;
             let _ = ax::set_flag(n.el.0, "AXFocused", true);
-            match ax::set_text(n.el.0, "AXValue", v) { 0 => Ok("set ok".into()), r => Err(format!("set lỗi {r} {} — thử focus rồi type", ax::err_name(r))) }
+            match ax::set_text(n.el.0, "AXValue", v) {
+                // Giá trị đổi do chính mình: cập nhật để bước sau dùng lại id này không bị coi là "danh sách đã đổi".
+                0 => { let i = parse_id(&s["id"])?; if let Some(n) = st.snaps.get_mut(&pid).and_then(|x| x.get_mut(i)) { if !n.secure { n.value = v.into() } } Ok("set ok".into()) } r => Err(format!("set lỗi {r} {} — thử focus rồi type", ax::err_name(r))) }
         }
         "focus" => { let n = node(st, pid, &s["id"])?; let r = ax::set_flag(n.el.0, "AXFocused", true);
             // Trang web đổi focus trễ: chưa chờ thì `type` ngay sau đó đọc lại nhầm ô cũ.
@@ -228,7 +249,16 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
         }
         "type" => {
             let text = s["text"].as_str().ok_or("thiếu text")?;
-            let (el, before) = typing_target(pid);
+            // Trang web báo focus trễ sau click ⇒ đợi một nhịp trước khi từ chối.
+            let t = Instant::now();
+            let (el, before) = loop {
+                let (el, before) = typing_target(pid);
+                match refuse_unclear(pid, el.as_ref(), s["force"].as_bool().unwrap_or(false)) {
+                    Ok(()) => break (el, before),
+                    Err(e) if t.elapsed() > Duration::from_millis(700) => return Err(e),
+                    Err(_) => std::thread::sleep(Duration::from_millis(50)),
+                }
+            };
             match (!g).then(|| sky::Sky::begin(pid, el.as_ref().map(|e| e.0))).flatten() {
                 Some(k) => k.text(text),
                 // Trang web bỏ mọi chữ đứng sau '\n' trong cùng một event ⇒ tách dòng, xuống dòng bằng Shift+Return.
@@ -244,6 +274,7 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             let text = s["text"].as_str().ok_or("thiếu text")?;
             let a = ax::app(pid);
             let target = if !s["id"].is_null() { let n = node(st, pid, &s["id"])?; unsafe { core_foundation_sys::base::CFRetain(n.el.0) }; Some(ax::Ref(n.el.0)) } else { ax::elem(a.0, "AXFocusedUIElement") };
+            if s["id"].is_null() { refuse_unclear(pid, target.as_ref(), s["force"].as_bool().unwrap_or(false))? }
             if let Some(t) = &target {
                 let _ = ax::set_flag(t.0, "AXFocused", true);
                 // Chèn tại con trỏ qua AX: chạy cả khi app ở dưới nền và KHÔNG đụng clipboard của owner.
@@ -280,8 +311,22 @@ fn step(st: &mut State, pid: i32, s: &Value) -> Result<String, String> {
             let n = node(st, pid, &s["id"])?;
             if s["dy"].is_null() { let r = ax::perform(n.el.0, "AXScrollToVisible"); return ax_result("AXScrollToVisible", r).unwrap_or(Err("không cuộn-tới được — dùng dy".into())) }
             let p = center(n).ok_or("phần tử không có toạ độ")?;
-            input::scroll(pid, p, s["dy"].as_i64().unwrap_or(3) as i32, g);
-            Ok("scroll ok".into())
+            let dy = s["dy"].as_i64().unwrap_or(3).clamp(-200, 200) as i32;
+            if g { input::scroll(pid, p, dy, g); return Ok("scroll ok".into()) }
+            const LINE: i32 = 20;
+            match ax::scroll_bar(n.el.0, (dy * LINE) as f64) {
+                Some(true) => return Ok("scroll ok (thanh cuộn)".into()),
+                Some(false) => return Ok(format!("đã ở {} vùng cuộn, không cuộn thêm được", if dy > 0 { "cuối" } else { "đầu" })),
+                None => {}
+            }
+            // Phần tử có thể là chính vùng cuộn (đứng yên) ⇒ nhìn cả vài phần tử bên trong.
+            let y = || ax::walk(n.el.0, 12).iter().map(|m| m.frame.map(|f| f.0.y as i64)).collect::<Vec<_>>();
+            let y0 = y();
+            let sent = sky::Sky::begin(pid, Some(n.el.0)).is_some_and(|k| k.scroll(p, dy * LINE));
+            if !sent { input::scroll(pid, p, dy, g) }
+            let t = Instant::now();
+            while y() == y0 && t.elapsed() < Duration::from_millis(600) { std::thread::sleep(Duration::from_millis(30)) }
+            Ok(if y() != y0 { "scroll ok · nội dung đã dịch".into() } else { "đã gửi cuộn, chưa xác nhận được nội dung có dịch (Chrome cập nhật trễ, hoặc đã hết trang) — observe trước khi cuộn tiếp".into() })
         }
         "sleep" => { std::thread::sleep(Duration::from_millis(s["ms"].as_u64().unwrap_or(300).min(10_000))); Ok("slept".into()) }
         "wait_for" => {
@@ -429,7 +474,7 @@ fn tools() -> Value {
       {"name":"apps","description":"Liệt kê app GUI đang chạy (tên + pid).","inputSchema":{"type":"object","properties":{}}},
       {"name":"open","description":"Mở app dưới nền (không giành focus). front:true = đưa lên trước.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"front":{"type":"boolean","default":false}},"required":["app"]}},
       {"name":"observe","description":"Đọc cây Accessibility các cửa sổ của app: mỗi dòng `eN Role \"nhãn\" [giá trị] @x,y wxh`. Id eN của app đó giữ nguyên tới lần observe app đó kế tiếp (hoặc cây mới cuối act). query = lọc theo chữ. Không cướp chuột. Màn hình khoá ⇒ macOS giấu mọi cửa sổ.","inputSchema":{"type":"object","properties":{"app":{"type":"string","description":"tên app (System Settings, Finder…) hoặc pid"},"query":{"type":"string"},"max":{"type":"integer","default":300},"menus":{"type":"boolean","default":false,"description":"kèm menu bar của app"}},"required":["app"]}},
-      {"name":"act","description":"Chạy nhiều bước trong 1 lượt rồi trả cây mới (id mới). Bước: {do:'press',id} bấm nút/checkbox/menu · {do:'select',id} chọn dòng sidebar/bảng · {do:'set',id,text} điền ô · {do:'focus',id} · {do:'action',id,action:'AXShowMenu'} · {do:'key',keys:'cmd+shift+g'} · {do:'type',text} · {do:'paste',text,id?} chèn chữ tại con trỏ (AXSelectedText, chạy dưới nền, không đụng clipboard; app không hỗ trợ ⇒ dán qua clipboard rồi trả clipboard cũ) · {do:'click',id|x,y,double?} · {do:'hover',id|x,y,global:true} · {do:'drag',id|x,y,to_x,to_y,global:true} · {do:'scroll',id,dy?} (dy dòng, >0 xuống; không dy = cuộn tới phần tử) · {do:'wait_for',text,ms} · {do:'sleep',ms}. Id dùng trong act là id của lần observe gần nhất; phần tử bị UI mới thay ⇒ báo InvalidUIElement, observe lại. Phím/chuột gửi thẳng vào app; global:true = di chuyển chuột thật hoặc gửi phím toàn hệ thống (app cần ở trước). Trình duyệt: trang hay khoá tài khoản (Facebook, TikTok, Google…) hoặc không đọc được URL ⇒ tự giãn nhịp (≥0.4 s/bước, ≤40 bước/phút), trang khác chạy hết tốc độ; gặp màn captcha/xác minh/đăng nhập lại ⇒ trả '⏸ CHỜ NGƯỜI' + báo owner: KHÔNG tự vượt, không đăng nhập lại, chờ owner. guard:true/false bật/tắt dò ở app khác.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"steps":{"type":"array","items":{"type":"object"}},"observe":{"type":"boolean","default":true},"guard":{"type":"boolean","description":"dò màn xác minh; mặc định bật cho trình duyệt"}},"required":["app","steps"]}},
+      {"name":"act","description":"Chạy nhiều bước trong 1 lượt rồi trả cây mới (id mới). Bước: {do:'press',id} bấm nút/checkbox/menu · {do:'select',id} chọn dòng sidebar/bảng · {do:'set',id,text} điền ô · {do:'focus',id} · {do:'action',id,action:'AXShowMenu'} · {do:'key',keys:'cmd+shift+g'} · {do:'type',text} · {do:'paste',text,id?} chèn chữ tại con trỏ (AXSelectedText, chạy dưới nền, không đụng clipboard; app không hỗ trợ ⇒ dán qua clipboard rồi trả clipboard cũ) · {do:'click',id|x,y,double?} · {do:'hover',id|x,y,global:true} · {do:'drag',id|x,y,to_x,to_y,global:true} · {do:'scroll',id,dy?} (dy dòng, >0 xuống; không dy = cuộn tới phần tử; chạy nền) · {do:'wait_for',text,ms} · {do:'sleep',ms}. Id dùng trong act là id của lần observe gần nhất; phần tử bị UI mới thay ⇒ báo InvalidUIElement, observe lại. Phím/chuột gửi thẳng vào app; global:true = di chuyển chuột thật hoặc gửi phím toàn hệ thống (app cần ở trước). Trình duyệt: trang hay khoá tài khoản (Facebook, TikTok, Google…) hoặc không đọc được URL ⇒ tự giãn nhịp (≥0.4 s/bước, ≤40 bước/phút), trang khác chạy hết tốc độ; gặp màn captcha/xác minh/đăng nhập lại ⇒ trả '⏸ CHỜ NGƯỜI' + báo owner: KHÔNG tự vượt, không đăng nhập lại, chờ owner. type/paste bị từ chối khi chưa focus ô nào mà cửa sổ có nhiều ô (force:true = vẫn gõ). guard:true/false bật/tắt dò ở app khác.","inputSchema":{"type":"object","properties":{"app":{"type":"string"},"steps":{"type":"array","items":{"type":"object"}},"observe":{"type":"boolean","default":true},"guard":{"type":"boolean","description":"dò màn xác minh; mặc định bật cho trình duyệt"}},"required":["app","steps"]}},
       {"name":"frame","description":"Ảnh JPEG mới nhất từ ScreenCaptureKit của một cửa sổ. Tối đa 30 fps trong RAM, mỗi lời gọi trả một ảnh, tự dừng sau 10 giây không gọi.","inputSchema":{"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}},
       {"name":"stop_frame","description":"Dừng capture ngay.","inputSchema":{"type":"object","properties":{}}},
       {"name":"shot","description":"Chụp riêng cửa sổ đang focus của app (kể cả khi bị che) ra PNG — đọc bằng Read. Chỉ dùng khi cây AX trống/thiếu (game, canvas).","inputSchema":{"type":"object","properties":{"app":{"type":"string"}},"required":["app"]}}

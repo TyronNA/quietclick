@@ -29,7 +29,8 @@ src/native.*   khung hình ScreenCaptureKit, chờ UI đổi (AXObserver)
 src/win.rs     tìm id cửa sổ
 notifier/      app thông báo, bấm vào thì mở app đang cần người
 tests/         live.py (app thật, cần màn mở khoá; đóng TextEdit KHÔNG lưu), bench.py, resources.py,
-               frame_memory.*, fixture.m (cửa sổ mẫu cho bench)
+               frame_memory.*, fixture.m (cửa sổ mẫu cho bench);
+               bg.py + bg.m: thao tác nền trên app mẫu, không đụng app nào khác
 ```
 
 ## Hành vi cần biết
@@ -38,6 +39,10 @@ tests/         live.py (app thật, cần màn mở khoá; đóng TextEdit KHÔN
 - **Gõ nền vào trang web:** app Chromium/Electron không ở trước ⇒ đi đường SkyLight. Đó là API ẩn: macOS bỏ symbol thì tự về
   `CGEventPostToPid`, đường mà trang web ở nền lờ đi. Đã thử với Chrome; app Electron thật chưa thử.
 - **Đọc lại:** `type`/`paste` so giá trị ô trước và sau. ⚠️ nghĩa là chữ có thể đã vào: observe trước, đừng gõ lại ngay.
+- **Chưa rõ ô nào thì không gõ:** focus không ở ô chữ mà cửa sổ có từ 2 ô ⇒ `type`/`paste` bị từ chối; `force:true` để vẫn gõ.
+- **Danh sách đổi thứ tự:** phần tử AX giữ nguyên, chỉ chữ đổi ⇒ dòng có chữ khác lúc `observe` bị từ chối.
+- **Cuộn nền:** đặt giá trị thanh cuộn; trang web thì qua SkyLight. Sự kiện cuộn gửi theo pid không tới nơi.
+- **Click toạ độ vào app AppKit ở nền** phải tạo qua NSEvent để mang số cửa sổ (`winClick`); CGEvent trần bị bỏ.
 - **Xuống dòng** trên trang web được gõ thành Shift+Return để không gửi tin.
 
 Kỹ thuật SkyLight theo [trycua/cua](https://github.com/trycua/cua) và

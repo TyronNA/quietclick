@@ -260,10 +260,51 @@ mod t {
     #[test] fn cat_chuoi() { assert_eq!(cut("ab\ncd", 10), "ab cd"); assert_eq!(cut("Tiếng Việt", 5), "Tiếng…"); }
 }
 
+/// Vùng cuộn gần nhất chứa `e` mà có thanh cuộn dọc: (vùng, thanh).
+fn scroller(e: El) -> Option<(Ref, Ref)> {
+    unsafe { CFRetain(e) }; let mut cur = Ref(e);
+    for _ in 0..20 {
+        if text(cur.0, "AXRole").as_deref() == Some("AXScrollArea") { if let Some(b) = elem(cur.0, "AXVerticalScrollBar") { return Some((cur, b)) } }
+        cur = elem(cur.0, "AXParent")?;
+    }
+    None
+}
+
+/// Cuộn `px` điểm (>0 xuống) bằng cách đặt giá trị thanh cuộn: chạy ở nền, không cần sự kiện chuột.
+/// None = không có thanh cuộn; Some(false) = đã ở cuối/đầu.
+pub fn scroll_bar(e: El, px: f64) -> Option<bool> {
+    let (area, bar) = scroller(e)?;
+    let num = |v: CFType| v.downcast::<CFNumber>().and_then(|n| n.to_f64());
+    let v = num(get(bar.0, "AXValue")?)?;
+    let view = frame(area.0)?.1.h;
+    let content = list(area.0, "AXChildren").iter().filter(|c| text(c.0, "AXRole").as_deref() != Some("AXScrollBar")).filter_map(|c| frame(c.0)).map(|f| f.1.h).fold(0.0, f64::max);
+    if content <= view + 1.0 { return None }
+    let next = (v + px / (content - view)).clamp(0.0, 1.0);
+    if (next - v).abs() < 1e-6 { return Some(false) }
+    let (k, n) = (CFString::new("AXValue"), CFNumber::from(next));
+    (unsafe { AXUIElementSetAttributeValue(bar.0, k.as_concrete_TypeRef(), n.as_CFTypeRef()) } == 0).then_some(true)
+}
+
+/// Chữ đầu tiên trong một dòng danh sách (tên file, tên người): thứ nhận ra dòng đó là dòng nào.
+pub fn row_text<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> Option<String> {
+    nodes.into_iter().filter(|n| matches!(n.role.as_str(), "AXStaticText" | "AXTextField" | "AXTextArea"))
+        .find_map(|n| [&n.value, &n.label].into_iter().find(|s| !s.is_empty()).cloned())
+}
+
+pub fn in_row(e: El) -> bool {
+    let mut cur = elem(e, "AXParent");
+    for _ in 0..4 { match cur { Some(p) if text(p.0, "AXRole").as_deref() == Some("AXRow") => return true, Some(p) => cur = elem(p.0, "AXParent"), None => return false } }
+    false
+}
+
 pub fn validate(n: &Node) -> Result<(), String> {
     let now = read(n.el.0);
     if now.role.is_empty() || now.role != n.role || now.sub != n.sub || now.label != n.label {
         return Err("Phần tử đã thay đổi hoặc mất kết nối, observe lại".into())
+    }
+    // Danh sách sắp xếp lại thì phần tử giữ nguyên, chỉ chữ đổi ⇒ id cũ trỏ sang file/người khác.
+    if matches!(n.role.as_str(), "AXStaticText" | "AXTextField") && !n.secure && now.value != n.value && in_row(n.el.0) {
+        return Err(format!("dòng này lúc observe là \"{}\", giờ là \"{}\" (danh sách đã đổi) — chưa làm gì, observe lại", cut(&n.value, 60), cut(&now.value, 60)))
     }
     if !now.enabled { return Err("Phần tử đang bị vô hiệu hóa".into()) }
     Ok(())

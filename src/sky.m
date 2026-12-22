@@ -106,6 +106,49 @@ static bool mouse(pid_t pid, uint32_t wid, CGEventType type, CGPoint at, CGPoint
     CFRelease(ev);
     return true;
 }
+/// Cuộn `px` điểm (>0 xuống) tại (x,y) màn hình = (lx,ly) trong cửa sổ. Gọi giữa skyBegin/skyEnd.
+void skyScroll(pid_t pid, uint32_t wid, double x, double y, double lx, double ly, int px) {
+    CGPoint at = {x, y}, local = {lx, ly};
+    mouse(pid, wid, kCGEventMouseMoved, at, local, 0, 2, 0);
+    usleep(15000);
+    while (px) {
+        int step = MAX(-120, MIN(120, px));
+        px -= step;
+        CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -step);
+        if (!ev) return;
+        CGEventSetLocation(ev, at);
+        const int64_t f[][2] = {{40, pid}, {51, wid}, {91, wid}, {92, wid}};
+        for (size_t i = 0; i < sizeof(f) / sizeof(*f); i++) CGEventSetIntegerValueField(ev, (CGEventField)f[i][0], f[i][1]);
+        slWinLoc(ev, local.x, local.y);
+        slPost(pid, ev);
+        CFRelease(ev);
+        usleep(12000);
+    }
+}
+
+/// Bấm trái vào cửa sổ app AppKit ở nền bằng API công khai. CGEvent trần tới nơi với windowNumber = 0 nên AppKit
+/// bỏ; tạo qua NSEvent mới mang số cửa sổ. y lật theo màn hình chính vì cửa sổ thuộc tiến trình khác.
+bool winClick(pid_t pid, uint32_t wid, double lx, double ly, int count) {
+    @autoreleasepool {
+        static NSInteger number = 1000;
+        NSPoint at = NSMakePoint(lx, CGDisplayBounds(CGMainDisplayID()).size.height - ly);
+        for (int i = 1; i <= count; i++) {
+            number++;
+            for (int up = 0; up < 2; up++) {
+                CGEventRef ev = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown location:at modifierFlags:0
+                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:wid context:nil eventNumber:number clickCount:i pressure:up ? 0 : 1].CGEvent;
+                if (!ev) return false;
+                CGEventSetIntegerValueField(ev, 40, pid);
+                CGEventSetIntegerValueField(ev, 91, wid);
+                CGEventSetIntegerValueField(ev, 92, wid);
+                CGEventPostToPid(pid, ev);
+                usleep(20000);
+            }
+        }
+        return true;
+    }
+}
+
 /// Bấm trái tại (x,y) màn hình = (lx,ly) trong cửa sổ, không di chuột thật. Gọi giữa skyBegin/skyEnd.
 bool skyClick(pid_t pid, uint32_t wid, double x, double y, double lx, double ly, int count) {
     CGPoint at = {x, y}, local = {lx, ly}, off = {-1, -1};
