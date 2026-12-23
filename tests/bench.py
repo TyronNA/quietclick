@@ -7,7 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", str(root/"tests/fixture.m"), "-o", exe], check=True)
     fixture = subprocess.Popen([exe])
     try:
-        server = subprocess.Popen([root/"target/release/macpilot"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        server = subprocess.Popen([root/"target/release/quietclick"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         def invoke(name, **args):
             start = time.perf_counter()
             req = dict(jsonrpc="2.0", id=1, method="tools/call",

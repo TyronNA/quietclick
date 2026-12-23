@@ -1,10 +1,10 @@
 [package]
-name = "macpilot"
+name = "quietclick"
 version = "0.1.0"
 edition = "2021"
 description = "MCP server that lets AI agents drive macOS apps through the Accessibility tree, in the background"
 license = "MIT"
-repository = "https://github.com/TyronNA/macpilot"
+repository = "https://github.com/TyronNA/quietclick"
 publish = false
 
 [dependencies]

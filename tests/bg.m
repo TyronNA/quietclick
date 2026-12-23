@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         D *d = [D new]; NSApp.delegate = d; d.rows = [@[@"a.txt", @"b.txt", @"c.txt"] mutableCopy];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(120, 120, 460, 420) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
-        w.title = @"macpilot bg"; NSView *v = w.contentView;
+        w.title = @"quietclick bg"; NSView *v = w.contentView;
         NSTextField *f1 = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 380, 200, 24)], *f2 = [[NSTextField alloc] initWithFrame:NSMakeRect(240, 380, 200, 24)];
         f1.accessibilityLabel = @"search"; f2.accessibilityLabel = @"message"; [v addSubview:f1]; [v addSubview:f2];
         NSScrollView *ts = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 250, 200, 110)];

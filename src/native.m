@@ -64,7 +64,7 @@ static Frames *startFrames(pid_t pid, uint32_t wid) {
     f.ready = dispatch_semaphore_create(0);
     f.stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:f];
     if (![f.stream addStreamOutput:f type:SCStreamOutputTypeScreen
-        sampleHandlerQueue:dispatch_queue_create("macpilot.capture", DISPATCH_QUEUE_SERIAL) error:nil]) return nil;
+        sampleHandlerQueue:dispatch_queue_create("quietclick.capture", DISPATCH_QUEUE_SERIAL) error:nil]) return nil;
     [f.stream startCaptureWithCompletionHandler:^(NSError *err) {
         if (err) { f.failed = YES; dispatch_semaphore_signal(f.ready); }
     }];

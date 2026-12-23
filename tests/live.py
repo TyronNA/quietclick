@@ -4,7 +4,7 @@ Chỉ đụng: TextEdit (tài liệu nháp, đóng không lưu), System Settings
 Slack + Chrome (chỉ đọc). Chạy: python3 tests/live.py [đường dẫn binary]"""
 import json, os, re, subprocess, sys, time
 
-BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "../target/release/macpilot")
+BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "../target/release/quietclick")
 p = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 n = 0
 def rpc(m, params=None):
@@ -36,7 +36,7 @@ ok, t = tool("act", app="TextEdit", steps=[{"do": "press", "id": new}, {"do": "w
 check("press New + wait_for cửa sổ", ok and "found" in t, t.splitlines()[1] if len(t.splitlines()) > 1 else t)
 area = find(t, r"TextArea")
 check("thấy TextArea trong cây mới cuối act", bool(area), area or "")
-txt = "Xin chào 😀 macpilot"
+txt = "Xin chào 😀 quietclick"
 ok, t = tool("act", app="TextEdit", steps=[{"do": "set", "id": area, "text": txt}])
 check("set chữ (tiếng Việt + emoji) qua AX", ok and txt in t, t.splitlines()[0])
 ok, t = tool("act", app="TextEdit", steps=[{"do": "focus", "id": area}, {"do": "key", "keys": "cmd+down"}, {"do": "type", "text": " + gõ theo pid ✓"}])
@@ -70,7 +70,7 @@ for app in ["Slack", "Google Chrome"]:
     check(f"{app}: đọc được cây web", ok and cnt > 80, f"{cnt} phần tử, {ms(t)} ms")
 
 # 4. Rào chống bot trên trình duyệt — dùng Safari (owner không dùng) để khỏi đụng tab Chrome của owner
-html = "/tmp/macpilot-guard.html"
+html = "/tmp/quietclick-guard.html"
 open(html, "w").write("<html><body><h1>Just a moment</h1><p>Please verify you are human</p><button>Continue</button></body></html>")
 subprocess.run(["open", "-g", "-a", "Safari", html])
 for _ in range(12):  # Safari dựng cây web trễ vài giây sau khi mở
@@ -82,9 +82,9 @@ ok, t = tool("act", app="Safari", steps=[{"do": "press", "id": btn}] if btn else
 check("gặp màn xác minh ⇒ ⏸ WAITING FOR HUMAN, không bấm", "WAITING FOR HUMAN" in t and "AXPress ok" not in t, t.splitlines()[0][:120])
 subprocess.run(["osascript", "-e", 'tell application "Safari" to quit'], capture_output=True); time.sleep(1.5)
 # tiktok.localhost trỏ về máy này: tên miền "hay khoá tài khoản" mà không đụng trang thật.
-os.makedirs("/tmp/macpilot-www", exist_ok=True)
-open("/tmp/macpilot-www/index.html", "w").write("<meta charset=utf-8><title>nhip</title><h1>Trang thường</h1><input id=q>")
-srv = subprocess.Popen([sys.executable, "-m", "http.server", "48733", "--bind", "127.0.0.1", "-d", "/tmp/macpilot-www"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+os.makedirs("/tmp/quietclick-www", exist_ok=True)
+open("/tmp/quietclick-www/index.html", "w").write("<meta charset=utf-8><title>nhip</title><h1>Trang thường</h1><input id=q>")
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "48733", "--bind", "127.0.0.1", "-d", "/tmp/quietclick-www"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1); took = {}
 for host in ["127.0.0.1", "tiktok.localhost"]:
     subprocess.run(["open", "-g", "-a", "Safari", f"http://{host}:48733/"])

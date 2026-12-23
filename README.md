@@ -1,4 +1,4 @@
-# macpilot
+# quietclick
 
 An MCP server (stdio, Rust) that lets AI agents drive macOS apps through the Accessibility tree. The agent finds
 buttons by name, presses and types **in the background**, and runs several steps per call, without taking the mouse or
@@ -11,26 +11,26 @@ macOS only. Developed and tested on macOS 27, Apple silicon; other versions are 
 Needs Rust and the Xcode command line tools.
 
 ```bash
-git clone https://github.com/TyronNA/macpilot && cd macpilot
-cargo install --path . --force   # ~/.cargo/bin/macpilot
-notifier/build.sh                # optional: ~/Applications/macpilot-notify.app, clickable "needs you" notifications
+git clone https://github.com/TyronNA/quietclick && cd quietclick
+cargo install --path . --force   # ~/.cargo/bin/quietclick
+notifier/build.sh                # optional: ~/Applications/quietclick-notify.app, clickable "needs you" notifications
 ```
 
 Add it to your MCP client. Claude Code:
 
 ```bash
-claude mcp add --scope user macpilot -- ~/.cargo/bin/macpilot
+claude mcp add --scope user quietclick -- ~/.cargo/bin/quietclick
 ```
 
-Any other client: a stdio server whose command is the full path to `macpilot`, with no arguments.
+Any other client: a stdio server whose command is the full path to `quietclick`, with no arguments.
 
-**Permissions** (System Settings › Privacy & Security) go to the app that *starts* macpilot, such as your terminal or
+**Permissions** (System Settings › Privacy & Security) go to the app that *starts* quietclick, such as your terminal or
 MCP client:
 
 - **Accessibility**: required.
 - **Screen Recording**: only for `frame` and `shot`.
 
-Try it by hand: `macpilot observe Finder [filter]` · `macpilot act <app> '<steps json>'`
+Try it by hand: `quietclick observe Finder [filter]` · `quietclick act <app> '<steps json>'`
 
 ## Tools
 
@@ -59,7 +59,7 @@ Steps of `act`: `press` `select` `set` `focus` `action` `key` `type` `paste` `cl
 
 An agent with this tool can press anything you can. Review what it is allowed to do in your MCP client.
 
-- **Captcha, verification and sign-in-again screens stop the run.** macpilot notifies you and tells the agent to wait. It
+- **Captcha, verification and sign-in-again screens stop the run.** quietclick notifies you and tells the agent to wait. It
   does not try to get past them. This is on by default in browsers and matches known English and Vietnamese phrases, so
   it can miss a screen worded differently.
 - **Slow on sites that lock accounts.** On the sites in `RISKY` (`src/guard.rs`), or when the page URL cannot be read, it
@@ -70,13 +70,13 @@ An agent with this tool can press anything you can. Review what it is allowed to
 - **Rows that moved are refused.** If a list was reordered after `observe`, the old id returns an error instead of acting
   on a different file or person.
 
-macpilot itself makes no network requests. What it reads from the screen goes to your MCP client, and from there to
+quietclick itself makes no network requests. What it reads from the screen goes to your MCP client, and from there to
 whatever model that client uses.
 
 ## Good to know
 
 - **Private API.** Background typing and clicking in Chromium/Electron apps uses Apple's private SkyLight framework. If a
-  macOS update removes a symbol, macpilot falls back to `CGEventPostToPid`, which web pages in the background ignore.
+  macOS update removes a symbol, quietclick falls back to `CGEventPostToPid`, which web pages in the background ignore.
   Tested with Chrome; not yet with a real Electron app.
 - **Read-back.** `type` and `paste` compare the field before and after. A ⚠️ result means the text may already be there:
   observe before typing again.

@@ -2,7 +2,7 @@
 import json, statistics, subprocess, time, sys
 from pathlib import Path
 
-binary = Path(__file__).resolve().parents[1]/'target/release/macpilot'
+binary = Path(__file__).resolve().parents[1]/'target/release/quietclick'
 p = subprocess.Popen([binary],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
 def stats(label):
     rss,cpu = subprocess.check_output(['ps','-p',str(p.pid),'-o','rss=,%cpu='],text=True).split()

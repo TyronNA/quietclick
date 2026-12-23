@@ -29,14 +29,14 @@ pub(crate) fn post(pid: i32, global: bool, e: Ev) {
     std::thread::sleep(std::time::Duration::from_millis(8));
 }
 
-/// Giây kể từ lần cuối USER chạm phím/chuột. Event global của chính macpilot cũng đưa đồng hồ hệ thống về 0
+/// Giây kể từ lần cuối USER chạm phím/chuột. Event global của chính quietclick cũng đưa đồng hồ hệ thống về 0
 /// ⇒ không có event nào mới hơn event của mình thì coi như user đang rảnh (nếu không, act sau tự chờ chính mình).
 pub fn user_idle_secs() -> f64 {
     let sys = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
     own_adjusted(sys, LAST_GLOBAL.lock().unwrap().map(|t| t.elapsed().as_secs_f64()))
 }
 
-/// sys = giây từ event cuối của hệ thống; mine = giây từ event global cuối của macpilot.
+/// sys = giây từ event cuối của hệ thống; mine = giây từ event global cuối của quietclick.
 pub fn own_adjusted(sys: f64, mine: Option<f64>) -> f64 {
     match mine { Some(m) if sys >= m - 0.05 => f64::MAX, _ => sys }
 }

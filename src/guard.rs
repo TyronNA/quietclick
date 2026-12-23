@@ -28,7 +28,7 @@ pub fn challenge<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<&'stati
 /// bị gán cho Script Editor (bấm = mở Script Editor) nên chỉ là đường lùi khi app chưa cài/chưa có quyền.
 pub fn notify(title: &str, body: &str, app: &str) {
     let q = |s: &str| s.replace('\\', "").replace('"', "'");
-    let exe = format!("{}/Applications/macpilot-notify.app/Contents/MacOS/macpilot-notify", std::env::var("HOME").unwrap_or_default());
+    let exe = format!("{}/Applications/quietclick-notify.app/Contents/MacOS/quietclick-notify", std::env::var("HOME").unwrap_or_default());
     if std::path::Path::new(&exe).exists() {
         // Thoát 0 sau ~1 s khi đã gửi; ≠ 0 khi chưa có quyền ⇒ lùi về osascript. Quá 3 s thì thôi chờ.
         if let Ok(mut c) = std::process::Command::new(&exe).args([title, body, app])

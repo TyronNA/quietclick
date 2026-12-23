@@ -60,13 +60,13 @@ mod t {
         let before = snapshot(&pb);
         let ty = unsafe { NSPasteboardTypeString }.to_string();
         // Clipboard nhiều kiểu (chữ + kiểu riêng) để chắc trả lại đủ mọi kiểu, không chỉ chữ.
-        write(&pb, vec![item(&[(ty.clone(), b"cua owner".to_vec()), ("com.macpilot.test".into(), vec![1, 2, 3])], false)]);
+        write(&pb, vec![item(&[(ty.clone(), b"cua owner".to_vec()), ("com.quietclick.test".into(), vec![1, 2, 3])], false)]);
         let mut seen = None;
         let r = paste("Xin chào 😀", || { seen = text_now(&pb); let types: Vec<String> = pb.types().unwrap().iter().map(|t| t.to_string()).collect(); assert!(types.iter().any(|t| t == MARKERS[0])); Ok(()) });
         assert_eq!(seen.as_deref(), Some("Xin chào 😀"));
         assert!(r.unwrap().contains("clipboard restored"));
         assert_eq!(text_now(&pb).as_deref(), Some("cua owner"));
-        assert_eq!(snapshot(&pb), vec![vec![(ty, b"cua owner".to_vec()), ("com.macpilot.test".into(), vec![1, 2, 3])]]);
+        assert_eq!(snapshot(&pb), vec![vec![(ty, b"cua owner".to_vec()), ("com.quietclick.test".into(), vec![1, 2, 3])]]);
         write(&pb, before.iter().map(|p| item(p, false)).collect());
     }
     #[test] #[ignore] fn clip_user_copy_giua_chung_thi_khong_de() {

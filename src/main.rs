@@ -1,4 +1,4 @@
-//! macpilot — MCP server (stdio) cho agent điều khiển app Mac qua Accessibility: đọc nút theo tên,
+//! quietclick — MCP server (stdio) cho agent điều khiển app Mac qua Accessibility: đọc nút theo tên,
 //! bấm/điền không cướp chuột, nhiều bước một lượt. Ảnh chỉ khi app không có cây AX.
 mod ax;
 mod clip;
@@ -351,7 +351,7 @@ const INPUT: &[&str] = &["press", "select", "set", "focus", "action", "key", "ty
 /// Màn xác minh/chống bot đang hiện trong cây ⇒ thông báo cho người; trả câu dừng cho agent.
 fn handoff(a: &App, nodes: &[Node]) -> Option<String> {
     let c = guard::challenge(nodes.iter().flat_map(|n| [n.label.as_str(), n.value.as_str()]))?;
-    guard::notify("macpilot needs you", &format!("{}: \"{c}\" is on screen — please handle it, then tell the agent to continue", a.name), &a.name);
+    guard::notify("quietclick needs you", &format!("{}: \"{c}\" is on screen — please handle it, then tell the agent to continue", a.name), &a.name);
     Some(format!("⏸ WAITING FOR HUMAN: {} is showing a verification / anti-bot screen (\"{c}\"). The user has been notified. Do NOT click, sign in again or retry — wait until the user has handled it, then observe and continue.", a.name))
 }
 
@@ -441,7 +441,7 @@ fn frame(app: &str) -> Result<Value,String> {
 fn shot(app: &str) -> Result<String, String> {
     let (a,f) = window(app)?;
     let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let path = format!("/tmp/macpilot-{ts}.png");
+    let path = format!("/tmp/quietclick-{ts}.png");
     let (args, note) = match win::pick(&win::all(), a.pid, f) {
         Some(id) => (vec!["-x".to_string(), "-o".into(), format!("-l{id}"), path.clone()], "captured this window only (even if covered)".to_string()),
         None => (vec!["-x".to_string(), "-R".into(), format!("{},{},{},{}", f.0.x as i64, f.0.y as i64, f.1.w as i64, f.1.h as i64), path.clone()], "window id not found, so this is a screen REGION and may include windows on top".into()),
@@ -500,7 +500,7 @@ fn call(st: &mut State, name: &str, a: &Value) -> Result<String, String> {
 fn handle(st: &mut State, req: &Value) -> Option<Value> {
     let id = req.get("id")?.clone(); // notification ⇒ không trả lời
     let res = match req["method"].as_str().unwrap_or("") {
-        "initialize" => json!({"protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities":{"tools":{}}, "serverInfo":{"name":"macpilot","version":env!("CARGO_PKG_VERSION")}}),
+        "initialize" => json!({"protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities":{"tools":{}}, "serverInfo":{"name":"quietclick","version":env!("CARGO_PKG_VERSION")}}),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
         "tools/call" => {
@@ -521,7 +521,7 @@ fn handle(st: &mut State, req: &Value) -> Option<Value> {
 fn main() {
     let mut st = State::new();
     let a: Vec<String> = std::env::args().skip(1).collect();
-    // CLI để thử tay: macpilot observe "System Settings" [query] · macpilot act <app> '<steps json>' · macpilot shot <app>
+    // CLI để thử tay: quietclick observe "System Settings" [query] · quietclick act <app> '<steps json>' · quietclick shot <app>
     if let Some(cmd) = a.first() {
         let args = match cmd.as_str() {
             "observe" => json!({"app": a.get(1), "query": a.get(2)}),
@@ -550,7 +550,7 @@ mod t {
     #[test] fn mcp_co_ban() {
         let mut st = State::new();
         let r = rpc(&mut st, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}));
-        assert_eq!(r["result"]["serverInfo"]["name"], "macpilot");
+        assert_eq!(r["result"]["serverInfo"]["name"], "quietclick");
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert!(handle(&mut st, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let l = rpc(&mut st, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));

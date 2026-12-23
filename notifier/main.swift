@@ -1,4 +1,4 @@
-// Thông báo "cần người" của macpilot, bấm vào ⇒ mở app trong userInfo. terminal-notifier (NSUserNotification)
+// Thông báo "cần người" của quietclick, bấm vào ⇒ mở app trong userInfo. terminal-notifier (NSUserNotification)
 // không còn chạy -execute trên macOS mới ⇒ UNUserNotificationCenter. Click đến khi app đã thoát thì macOS mở lại
 // không kèm tham số và giao qua delegate ⇒ delegate phải gắn trong willFinishLaunching.
 import AppKit
@@ -14,7 +14,7 @@ final class D: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate
             guard ok else { FileHandle.standardError.write("no permission: \(String(describing: err))\n".data(using: .utf8)!); exit(3) }
             let m = UNMutableNotificationContent()
             m.title = a[1]; m.body = a[2]; m.sound = UNNotificationSound(named: UNNotificationSoundName("Glass"))
-            m.userInfo = ["app": a[3]]; m.threadIdentifier = "macpilot"
+            m.userInfo = ["app": a[3]]; m.threadIdentifier = "quietclick"
             c.add(UNNotificationRequest(identifier: UUID().uuidString, content: m, trigger: nil)) { e in
                 if let e { FileHandle.standardError.write("add: \(e)\n".data(using: .utf8)!); exit(4) }
                 self.quit(after: 1)

@@ -2,7 +2,7 @@
 """Thao tác nền trên app mẫu bg.m (không đụng app nào của owner, không giành focus). Cần màn mở khoá.
 Chạy: python3 tests/bg.py [đường dẫn binary]"""
 import json, os, re, signal, subprocess, sys, tempfile, time
-ROOT = os.path.dirname(os.path.abspath(__file__)); BIN = sys.argv[1] if len(sys.argv) > 1 else ROOT + "/../target/release/macpilot"
+ROOT = os.path.dirname(os.path.abspath(__file__)); BIN = sys.argv[1] if len(sys.argv) > 1 else ROOT + "/../target/release/quietclick"
 tmp = tempfile.mkdtemp(); out = tmp + "/s.json"
 subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", ROOT + "/bg.m", "-o", tmp + "/bg"], check=True)
 app = subprocess.Popen([tmp + "/bg", out]); mp = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -34,7 +34,7 @@ try:
     t = tool("observe"); lt = find(t, r'TextArea "longtext"'); y = st()["scroll"]
     r = act({"do": "scroll", "id": lt, "dy": 10}); y1 = st()["scroll"]; check("cuộn xuống ở nền", y1 > y + 50, f"{y} → {y1}: {r}")
     r = act({"do": "scroll", "id": lt, "dy": -5}); check("cuộn lên ở nền", 0 < st()["scroll"] < y1, f"{y1} → {st()['scroll']}: {r}")
-    m = re.search(r'Window\S* "macpilot bg" @(-?\d+),(-?\d+) (\d+)x(\d+)', t); x0, y0, w, h = map(int, m.groups())
+    m = re.search(r'Window\S* "quietclick bg" @(-?\d+),(-?\d+) (\d+)x(\d+)', t); x0, y0, w, h = map(int, m.groups())
     r = act({"do": "click", "x": x0 + 120, "y": y0 + h - 70}); s = st(); check("click toạ độ vào vùng tự vẽ", s["clicks"] == 1 and abs(s["x"] - 100) < 2 and abs(s["y"] - 50) < 2, f"{s['clicks']} click tại {s['x']},{s['y']}: {r}")
     check("app mẫu không bị đưa lên trước", not st()["active"])
 finally: app.kill(); mp.kill()
