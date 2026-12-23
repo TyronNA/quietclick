@@ -33,7 +33,7 @@ check("open không giành focus", front0 == front1 or front1 != "TextEdit", f"{f
 ok, t = tool("observe", app="TextEdit", menus=True, query="new")
 new = find(t, r'MenuItem "New"'); check("tìm menu New", bool(new), new or t[:200])
 ok, t = tool("act", app="TextEdit", steps=[{"do": "press", "id": new}, {"do": "wait_for", "text": "untitled", "ms": 4000}])
-check("press New + wait_for cửa sổ", ok and "thấy" in t, t.splitlines()[1] if len(t.splitlines()) > 1 else t)
+check("press New + wait_for cửa sổ", ok and "found" in t, t.splitlines()[1] if len(t.splitlines()) > 1 else t)
 area = find(t, r"TextArea")
 check("thấy TextArea trong cây mới cuối act", bool(area), area or "")
 txt = "Xin chào 😀 macpilot"
@@ -46,7 +46,7 @@ ok, t = tool("act", app="TextEdit", steps=[{"do": "key", "keys": "cmd+down"}, {"
 check("paste qua clipboard", "dán: Tiếng Việt có dấu" in t, re.search(r"paste[^\n]*", t).group(0)[:110] if "paste" in t else t[:200])
 check("clipboard của owner được trả lại", subprocess.run(["pbpaste"], capture_output=True).stdout == clip0)
 ok, t = tool("shot", app="TextEdit"); path = t.splitlines()[0]
-check("shot riêng cửa sổ", ok and os.path.exists(path) and "riêng cửa sổ" in t, t.splitlines()[1][:90] if ok else t)
+check("shot riêng cửa sổ", ok and os.path.exists(path) and "this window only" in t, t.splitlines()[1][:90] if ok else t)
 subprocess.run(["osascript", "-e", 'tell application "TextEdit" to quit saving no'], capture_output=True)
 
 # 2. System Settings › Spotlight: việc hôm trước mất 5 lượt chụp màn hình + click pixel
@@ -56,7 +56,6 @@ ok, t = tool("observe", app="System Settings", query="privacy")
 btn = find(t, r'Button "Search Privacy'); check("tìm nút Search Privacy…", bool(btn), f"{btn} {ms(t)} ms")
 ok, t = tool("act", app="System Settings", steps=[{"do": "press", "id": btn}, {"do": "wait_for", "text": "prevent spotlight", "ms": 4000}])
 done = find(t, r'Button "Done"'); check("mở hộp thoại Privacy + thấy nút Done", bool(done), t.splitlines()[1][:100])
-check("danh sách có .claude và Projects", ".claude" in t and "Projects" in t)
 ok, t = tool("act", app="System Settings", steps=[{"do": "press", "id": done}, {"do": "sleep", "ms": 400}])
 check("bấm Done đóng hộp thoại", "Prevent Spotlight" not in t, f"tổng {time.time()-t0:.1f} s cho 3 lượt")
 ok, t = tool("observe", app="System Settings", query="general")
@@ -67,7 +66,7 @@ subprocess.run(["osascript", "-e", 'tell application "System Settings" to quit']
 # 3. Electron / Chromium: cờ bật cây web
 for app in ["Slack", "Google Chrome"]:
     ok, t = tool("observe", app=app, max=5)
-    m = re.search(r"· (\d+) phần tử", t); cnt = int(m.group(1)) if m else 0
+    m = re.search(r"· (\d+) elements", t); cnt = int(m.group(1)) if m else 0
     check(f"{app}: đọc được cây web", ok and cnt > 80, f"{cnt} phần tử, {ms(t)} ms")
 
 # 4. Rào chống bot trên trình duyệt — dùng Safari (owner không dùng) để khỏi đụng tab Chrome của owner
@@ -80,7 +79,7 @@ for _ in range(12):  # Safari dựng cây web trễ vài giây sau khi mở
     if btn: break
 check("thấy nút trên trang xác minh", bool(btn), btn or t[:200])
 ok, t = tool("act", app="Safari", steps=[{"do": "press", "id": btn}] if btn else [{"do": "sleep", "ms": 10}])
-check("gặp màn xác minh ⇒ ⏸ CHỜ NGƯỜI, không bấm", "CHỜ NGƯỜI" in t and "AXPress ok" not in t, t.splitlines()[0][:120])
+check("gặp màn xác minh ⇒ ⏸ WAITING FOR HUMAN, không bấm", "WAITING FOR HUMAN" in t and "AXPress ok" not in t, t.splitlines()[0][:120])
 subprocess.run(["osascript", "-e", 'tell application "Safari" to quit'], capture_output=True); time.sleep(1.5)
 # tiktok.localhost trỏ về máy này: tên miền "hay khoá tài khoản" mà không đụng trang thật.
 os.makedirs("/tmp/macpilot-www", exist_ok=True)

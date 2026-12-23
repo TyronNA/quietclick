@@ -1,0 +1,15 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Runner không có quyền Accessibility: chỉ test đơn vị; tests/*.py cần máy thật đang mở khoá.
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: notifier/build.sh

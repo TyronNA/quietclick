@@ -2,6 +2,10 @@
 name = "macpilot"
 version = "0.1.0"
 edition = "2021"
+description = "MCP server that lets AI agents drive macOS apps through the Accessibility tree, in the background"
+license = "MIT"
+repository = "https://github.com/TyronNA/macpilot"
+publish = false
 
 [dependencies]
 core-foundation = "0.10"

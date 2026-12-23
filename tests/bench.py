@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if err:
                 print(content[0]["text"])
                 err, content, _ = invoke("act",guard=True,steps=[dict(do="type",text="")])
-                assert err and "Dừng trước bước" in content[0]["text"], content
+                assert err and "Stopped before step" in content[0]["text"], content
                 print("PASS guard stopped on unreadable UI")
                 raise SystemExit("SKIP window benchmark (no AX window)")
             times = []

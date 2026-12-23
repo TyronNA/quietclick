@@ -1,4 +1,4 @@
-// API riêng của SkyLight, kỹ thuật theo trycua/cua và Mars-CRM-Agent/OpenSkydive (đều MIT).
+// API riêng của SkyLight, kỹ thuật theo trycua/cua và Mars-CRM-Agent/OpenSkydive (đều MIT, xem THIRD_PARTY.md).
 // dlsym: macOS bỏ symbol nào thì skyReady() = false ⇒ bên gọi dùng đường công khai.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>

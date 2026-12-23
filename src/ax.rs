@@ -37,9 +37,9 @@ pub const CANNOT_COMPLETE: i32 = -25204;
 pub const ACTION_UNSUPPORTED: i32 = -25206;
 pub fn err_name(r: i32) -> &'static str {
     match r {
-        0 => "ok", -25200 => "Failure", -25201 => "IllegalArgument", -25202 => "InvalidUIElement (phần tử đã biến mất — observe lại)",
-        -25204 => "CannotComplete (app không trả lời kịp)", -25205 => "AttributeUnsupported", -25206 => "ActionUnsupported",
-        -25208 => "NotImplemented", -25211 => "APIDisabled (thiếu quyền Accessibility)", -25212 => "NoValue", _ => "lỗi AX khác",
+        0 => "ok", -25200 => "Failure", -25201 => "IllegalArgument", -25202 => "InvalidUIElement (the element is gone — observe again)",
+        -25204 => "CannotComplete (the app did not answer in time)", -25205 => "AttributeUnsupported", -25206 => "ActionUnsupported",
+        -25208 => "NotImplemented", -25211 => "APIDisabled (no Accessibility permission)", -25212 => "NoValue", _ => "other AX error",
     }
 }
 
@@ -256,7 +256,7 @@ mod t {
         let l = line(5, &n("AXTextField", "Pass", "hunter2", 30.0, true));
         assert!(l.contains("[••••]") && !l.contains("hunter2"));
     }
-    #[test] fn ten_loi() { assert!(err_name(CANNOT_COMPLETE).starts_with("CannotComplete")); assert_eq!(err_name(1), "lỗi AX khác"); }
+    #[test] fn ten_loi() { assert!(err_name(CANNOT_COMPLETE).starts_with("CannotComplete")); assert_eq!(err_name(1), "other AX error"); }
     #[test] fn cat_chuoi() { assert_eq!(cut("ab\ncd", 10), "ab cd"); assert_eq!(cut("Tiếng Việt", 5), "Tiếng…"); }
 }
 
@@ -300,13 +300,13 @@ pub fn in_row(e: El) -> bool {
 pub fn validate(n: &Node) -> Result<(), String> {
     let now = read(n.el.0);
     if now.role.is_empty() || now.role != n.role || now.sub != n.sub || now.label != n.label {
-        return Err("Phần tử đã thay đổi hoặc mất kết nối, observe lại".into())
+        return Err("the element changed or is gone, observe again".into())
     }
     // Danh sách sắp xếp lại thì phần tử giữ nguyên, chỉ chữ đổi ⇒ id cũ trỏ sang file/người khác.
     if matches!(n.role.as_str(), "AXStaticText" | "AXTextField") && !n.secure && now.value != n.value && in_row(n.el.0) {
-        return Err(format!("dòng này lúc observe là \"{}\", giờ là \"{}\" (danh sách đã đổi) — chưa làm gì, observe lại", cut(&n.value, 60), cut(&now.value, 60)))
+        return Err(format!("this row was \"{}\" when observed and is now \"{}\" (the list changed) — nothing done, observe again", cut(&n.value, 60), cut(&now.value, 60)))
     }
-    if !now.enabled { return Err("Phần tử đang bị vô hiệu hóa".into()) }
+    if !now.enabled { return Err("the element is disabled".into()) }
     Ok(())
 }
 

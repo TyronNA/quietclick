@@ -32,7 +32,7 @@ fn path(a: Pt, b: Pt) -> Vec<Pt> {
 fn event(kind: u32, p: Pt) -> Result<Event, String> {
     let e = unsafe { CGEventCreateMouseEvent(std::ptr::null(), kind, p, 0) };
     if e.is_null() {
-        Err("Không tạo được sự kiện chuột".into())
+        Err("could not create the mouse event".into())
     } else {
         Ok(e)
     }
@@ -41,7 +41,7 @@ pub fn glide(pid: i32, p: Pt) -> Result<(), String> {
     let a = unsafe {
         let ev = CGEventCreate(std::ptr::null());
         if ev.is_null() {
-            return Err("Không đọc được con trỏ".into());
+            return Err("could not read the cursor position".into());
         }
         let a = CGEventGetLocation(ev);
         CFRelease(ev);

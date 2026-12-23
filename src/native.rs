@@ -14,7 +14,7 @@ pub fn frame(pid: i32, id: u32) -> Result<String, String> {
     unsafe {
         let ptr = latestFrame(pid, id);
         if ptr.is_null() {
-            return Err("Không có frame. Kiểm tra quyền Screen Recording và cửa sổ.".into());
+            return Err("no frame — check the Screen Recording permission and the window".into());
         }
         let data = CStr::from_ptr(ptr).to_string_lossy().into_owned();
         free(ptr.cast());

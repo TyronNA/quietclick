@@ -35,15 +35,15 @@ pub fn paste(text: &str, send: impl FnOnce() -> Result<(), String>) -> Result<St
     let pb = NSPasteboard::generalPasteboard();
     let saved = snapshot(&pb);
     let ty = unsafe { NSPasteboardTypeString }.to_string();
-    if !write(&pb, vec![item(&[(ty, text.as_bytes().to_vec())], true)]) { return Err("không ghi được clipboard".into()) }
+    if !write(&pb, vec![item(&[(ty, text.as_bytes().to_vec())], true)]) { return Err("could not write to the clipboard".into()) }
     let mine = pb.changeCount();
     let r = send();
     // App đọc clipboard bất đồng bộ sau ⌘V; trả về sớm quá là nó dán ra nội dung cũ.
     std::thread::sleep(std::time::Duration::from_millis(400));
-    let note = if pb.changeCount() != mine { "clipboard đã bị đổi giữa chừng (user copy?) ⇒ không trả lại".to_string() }
-        else if saved.is_empty() { pb.clearContents(); "clipboard cũ trống ⇒ đã xoá".into() }
-        else if write(&pb, saved.iter().map(|p| item(p, false)).collect()) { format!("đã trả lại clipboard cũ ({} item)", saved.len()) }
-        else { "⚠️ không trả lại được clipboard cũ".into() };
+    let note = if pb.changeCount() != mine { "the clipboard changed meanwhile (user copied?), so it was not restored".to_string() }
+        else if saved.is_empty() { pb.clearContents(); "the old clipboard was empty, cleared".into() }
+        else if write(&pb, saved.iter().map(|p| item(p, false)).collect()) { format!("old clipboard restored ({} item)", saved.len()) }
+        else { "⚠️ could not restore the old clipboard".into() };
     r.map(|_| format!("paste ok · {note}"))
 }
 
@@ -64,7 +64,7 @@ mod t {
         let mut seen = None;
         let r = paste("Xin chào 😀", || { seen = text_now(&pb); let types: Vec<String> = pb.types().unwrap().iter().map(|t| t.to_string()).collect(); assert!(types.iter().any(|t| t == MARKERS[0])); Ok(()) });
         assert_eq!(seen.as_deref(), Some("Xin chào 😀"));
-        assert!(r.unwrap().contains("đã trả lại"));
+        assert!(r.unwrap().contains("clipboard restored"));
         assert_eq!(text_now(&pb).as_deref(), Some("cua owner"));
         assert_eq!(snapshot(&pb), vec![vec![(ty, b"cua owner".to_vec()), ("com.macpilot.test".into(), vec![1, 2, 3])]]);
         write(&pb, before.iter().map(|p| item(p, false)).collect());
@@ -75,7 +75,7 @@ mod t {
         let before = snapshot(&pb);
         let ty = unsafe { NSPasteboardTypeString }.to_string();
         let r = paste("của tool", || { write(&pb, vec![item(&[(ty.clone(), b"user vua copy".to_vec())], false)]); Ok(()) });
-        assert!(r.unwrap().contains("không trả lại"));
+        assert!(r.unwrap().contains("not restored"));
         assert_eq!(text_now(&pb).as_deref(), Some("user vua copy"));
         write(&pb, before.iter().map(|p| item(p, false)).collect());
     }

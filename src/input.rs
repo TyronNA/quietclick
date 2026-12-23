@@ -63,11 +63,11 @@ pub fn parse_combo(s: &str) -> Result<(u64, u16), String> {
         match p {
             "cmd" | "command" | "super" => f |= CMD, "shift" => f |= SHIFT, "alt" | "opt" | "option" => f |= ALT,
             "ctrl" | "control" => f |= CTRL, "fn" => f |= FN,
-            k => key = Some(keycode(k).ok_or(format!("phím lạ: {k}"))?),
+            k => key = Some(keycode(k).ok_or(format!("unknown key: {k}"))?),
         }
     }
     // Phím mũi tên/F cần cờ fn+numpad, thiếu thì vài app (Finder) lờ đi.
-    let k = key.ok_or("thiếu phím chính")?;
+    let k = key.ok_or("missing main key")?;
     if (115..=126).contains(&k) || matches!(k, 96..=111 | 117 | 118 | 120 | 122) { f |= FN }
     Ok((f, k))
 }
