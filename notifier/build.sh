@@ -5,5 +5,7 @@ set -e; cd "${0:a:h}"
 A="$HOME/Applications/macpilot-notify.app"; T=$(mktemp -d); B="$T/macpilot-notify.app"
 mkdir -p "$B/Contents/MacOS"; cp Info.plist "$B/Contents/"
 xcrun swiftc -O -o "$B/Contents/MacOS/macpilot-notify" main.swift
-ID=${MACPILOT_SIGN:-$(cat ~/.config/devhub/sign-identity 2>/dev/null || echo -)}; codesign --force -s "$ID" "$B"
-rm -rf "$A"; mv "$B" "$A"; rm -rf "$T"; echo "installed: $A"
+ID=${MACPILOT_SIGN:-$(cat ~/.config/devhub/sign-identity 2>/dev/null || true)}
+# "echo -" của zsh in ra rỗng ⇒ gán "-" (ad-hoc) trực tiếp.
+codesign --force -s "${ID:--}" "$B"
+mkdir -p "$HOME/Applications"; rm -rf "$A"; mv "$B" "$A"; rm -rf "$T"; echo "installed: $A"
