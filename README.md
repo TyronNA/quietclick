@@ -1,24 +1,44 @@
 # quietclick
 
-An MCP server (stdio, Rust) that lets AI agents drive macOS apps through the Accessibility tree. The agent finds
-buttons by name, presses and types **in the background**, and runs several steps per call, without taking the mouse or
-keyboard away from the person using the Mac.
+**An MCP server that lets AI agents use your Mac apps in the background, while you keep the mouse and keyboard.**
 
-macOS only. Developed and tested on macOS 27, Apple silicon; other versions are untested.
+[![CI](https://github.com/TyronNA/quietclick/actions/workflows/ci.yml/badge.svg)](https://github.com/TyronNA/quietclick/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/TyronNA/quietclick?include_prereleases)](https://github.com/TyronNA/quietclick/releases)
+![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-111111?logo=apple)
+![Rust](https://img.shields.io/badge/Rust-2021-dea584?logo=rust)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/card-hero-dark.png">
+  <img src="docs/images/card-hero-light.png" alt="The agent reads a window as text with an id per element, sends several steps in one call (focus e3, type Hello, press e4), and the app changes in the background while your own window keeps the keyboard focus and the mouse does not move. 72 ms to fill a field and read the window back on an M1 Pro, a 0.6 MB Rust binary, no network requests, any stdio MCP client.">
+</picture>
+
+> Unofficial and community-built. Not affiliated with or endorsed by Apple or Anthropic.
 
 ## Install
 
-Needs Rust and the Xcode command line tools.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/card-install-dark.png">
+  <img src="docs/images/card-install-light.png" alt="Three steps: download the zip from Releases or build with cargo install --path .; add it to your MCP client, for Claude Code with claude mcp add; allow Accessibility for the app that starts quietclick.">
+</picture>
+
+**Prebuilt** (Apple silicon, [Releases](https://github.com/TyronNA/quietclick/releases)):
+
+```bash
+unzip quietclick-*-macos-arm64.zip && cd quietclick-*-macos-arm64
+xattr -dr com.apple.quarantine .                  # the build is not notarized
+mkdir -p ~/.local/bin ~/Applications
+mv quietclick ~/.local/bin/
+mv quietclick-notify.app ~/Applications/          # optional: clickable "needs you" notifications
+claude mcp add --scope user quietclick -- ~/.local/bin/quietclick
+```
+
+**From source** (needs Rust and the Xcode command line tools):
 
 ```bash
 git clone https://github.com/TyronNA/quietclick && cd quietclick
 cargo install --path . --force   # ~/.cargo/bin/quietclick
-notifier/build.sh                # optional: ~/Applications/quietclick-notify.app, clickable "needs you" notifications
-```
-
-Add it to your MCP client. Claude Code:
-
-```bash
+notifier/build.sh                # optional: the notification app, in ~/Applications
 claude mcp add --scope user quietclick -- ~/.cargo/bin/quietclick
 ```
 
@@ -30,7 +50,16 @@ MCP client:
 - **Accessibility**: required.
 - **Screen Recording**: only for `frame` and `shot`.
 
+Developed and tested on macOS 27. The prebuilt binary targets macOS 13 or later, but older versions are untested.
+
 Try it by hand: `quietclick observe Finder [filter]` · `quietclick act <app> '<steps json>'`
+
+## What you get
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/card-features-dark.png">
+  <img src="docs/images/card-features-light.png" alt="Works in the background; many steps in one call; checks what it typed; stops for a human on captcha and verification screens; goes slowly on sites that lock accounts; pictures of a window when text is not enough.">
+</picture>
 
 ## Tools
 
@@ -73,6 +102,13 @@ An agent with this tool can press anything you can. Review what it is allowed to
 quietclick itself makes no network requests. What it reads from the screen goes to your MCP client, and from there to
 whatever model that client uses.
 
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/card-how-dark.png">
+  <img src="docs/images/card-how-light.png" alt="quietclick checks that the element is still the same and that no captcha is on screen, then uses an Accessibility action, or events sent to the window, both in the background. The real mouse and keyboard are used only with global:true and only if the app is in front.">
+</picture>
+
 ## Good to know
 
 - **Private API.** Background typing and clicking in Chromium/Electron apps uses Apple's private SkyLight framework. If a
@@ -98,13 +134,25 @@ src/guard.rs   pacing, captcha/verification detection, notification
 src/native.*   ScreenCaptureKit frames, waiting for UI changes (AXObserver)
 src/win.rs     finding window ids
 notifier/      the notification app
+scripts/       release.sh: the zip on the Releases page
+docs/cards/    build.js: source of the images in this README
 tests/         bg.py: background actions on its own sample app
                bench.py, resources.py, frame_memory.*: speed and memory
                live.py: real apps; it closes TextEdit WITHOUT saving and quits Safari and System Settings
 ```
 
 `cargo test` runs the unit tests. The Python tests need an unlocked screen and the Accessibility permission. Code
-comments are in Vietnamese.
+comments are in Vietnamese. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Support
+
+quietclick is free and MIT. If it saves you time, a tip keeps it going:
+
+**USDT on TRON (TRC20):** `TPUmiba6BHzfLQ8HNnyS8H4jjNksmDNg6J`
+
+> Send only USDT, and only on the TRON (TRC20) network. Anything else sent to this address is lost.
+
+A ⭐ on GitHub helps just as much.
 
 ## License
 
